@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+
+# Virtual environment
+.venv/
+
+# Logs and runtime data
+*.log
+*.log.*
+
+# Media outputs and caches (never commit user media or renders)
+exports/
+proxies/
+cache/
+*.mp4
+*.mov
+*.mkv
+*.wav
+*.mp3
+
+# Secrets — API keys belong in Windows Credential Manager, never in files
+.env
+.env.*
+*.key
+secrets*.json
+credentials*.json
+
+# Editor / OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
