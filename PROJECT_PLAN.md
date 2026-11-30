@@ -37,10 +37,10 @@ Core principles:
 | OS | Windows 11 | Windows-first paths, Credential Manager, PyInstaller later |
 | CPU | Intel i5-7500, 4C/4T | x264 `veryfast`/`faster` presets by default; one render job at a time; proxies for heavy footage |
 | RAM | 16 GB | Never hold decoded video in memory; stream through FFmpeg; bounded thumbnail caches |
-| GPU | GeForce GT 730 (2 GB, driver 471.41) | Treat as **no NVENC**. Probe `h264_nvenc` / `h264_qsv` at runtime; fall back to `libx264` |
+| GPU | GeForce GT 730 (2 GB, driver 471.41) | **Confirmed no NVENC**: FFmpeg 9.1 needs driver ≥ 610, the GT 730's last driver is 471. QSV unavailable (iGPU session fails). `libx264` used |
 | Storage | ~59 GB free on D: (measured) | Cache size limits, cleanup tools, proxies optional |
 | Python | 3.12.6 (C:\Python312) | Project virtual environment in `.venv` |
-| FFmpeg | **Not installed** (measured) | Must be installed or placed in a configurable location before media phases |
+| FFmpeg | 9.1 full build (Gyan, via winget) | Located automatically; path overridable in Settings |
 
 ## 3. Technology choices
 
@@ -133,14 +133,14 @@ d:\video editing\                  (project root)
 │   └── creative_studio/
 │       ├── __init__.py
 │       ├── __main__.py            # `python -m creative_studio`
-│       ├── app/                   # bootstrap, QApplication setup, DI wiring
+│       ├── app/                   # bootstrap, AppContext (service wiring), logging, exception hooks
 │       ├── core/                  # models, recipe, commands, serialization (no Qt)
 │       ├── media/                 # ffmpeg locator, probe, thumbnails, render, encoders
 │       ├── services/              # project, media library, render, jobs, ai service
 │       ├── ai/                    # base interface, registry, consent, adapters/
 │       ├── storage/               # paths, settings, credentials, cache, db
 │       ├── templates/             # template + brand profile loading (later)
-│       ├── ui/                    # main_window, panels/, dialogs/, widgets/, workers
+│       ├── ui/                    # main_window, signals (thread→Qt bridge), panels/, dialogs/, widgets/
 │       └── resources/             # icons, default styles, built-in templates
 ├── tests/
 │   ├── unit/
@@ -172,7 +172,7 @@ before the next phase begins.
 | Phase | Name | Scope |
 |---|---|---|
 | 0 | Planning & foundation | Environment inspection, architecture, roadmap, permanent docs, package skeleton, venv + dependency files, app paths & settings, logging with secret redaction, error-handling conventions, exception hooks, minimal PySide6 entry point, pytest structure. **(complete)** |
-| 1 | Environment integration & app shell | FFmpeg/FFprobe locator (settings path → `tools` folder → `PATH`) with version check, hardware-encoder detection via test encode, background job framework (`JobManager`: progress, cancel), settings dialog (FFmpeg path + Test, cache directory, log level), main-window layout with clearly labelled placeholder docks and FFmpeg status in the status bar, `git init` (if approved) |
+| 1 | Environment integration & app shell | **(complete)** FFmpeg/FFprobe locator (settings path → `tools` folder → `PATH` → registry PATH → well-known folders) with version check, hardware-encoder detection via test encode, background job framework (`JobManager`: progress, cancel), settings dialog (FFmpeg path + Test, cache directory, log level), main-window layout with clearly labelled placeholder docks and FFmpeg status in the status bar, git repository |
 | 2 | Projects | Core models (`Project`, `MediaAsset`, `OutputProfile`), JSON serialization with `schema_version`, create/open/save/save-as, recent projects, storage-directory selection, unsaved-changes prompts |
 | 3 | Media import & inspection | Import files/folders (video, image, audio), FFprobe inspection in background jobs, thumbnails/filmstrips with a bounded disk cache, media library panel, missing-media detection and relinking |
 | 4 | Preview & trimming | Preview player (Qt Multimedia), in/out points, clip creation from source ranges, frame-step, still-image durations |
@@ -192,23 +192,28 @@ before the next phase begins.
 Phases may be split further when a phase proves too large; scope changes are recorded
 in this file and in `CHANGELOG.md`.
 
-## 7. Phase 1 implementation plan (awaiting approval)
+## 7. Phase 2 implementation plan (awaiting approval)
 
-1. `media/ffmpeg_locator.py` — find FFmpeg/FFprobe (settings path → `tools\ffmpeg\bin`
-   in the app folder → `PATH`), validate by running `-version`, parse version and
-   build configuration. Clear "FFmpeg not found" state that never blocks start-up.
-2. `media/encoders.py` — list encoders, test-encode one second for `h264_nvenc`,
-   `h264_qsv`, `h264_amf`; cache results; `libx264` always the fallback.
-3. `services/jobs.py` — `JobManager` running callables on a thread pool with progress,
-   cancellation and error reporting; Qt signal bridge in `ui/workers.py`.
-4. `ui/dialogs/settings_dialog.py` — FFmpeg/FFprobe path pickers with **Test**, cache
-   directory picker, log level.
-5. `ui/main_window.py` — Tools → Settings, View menu, placeholder docks (Media Library,
-   Preview, Timeline, Properties) labelled "Not yet implemented", FFmpeg status
-   indicator in the status bar.
-6. Tests: locator with fake executables, encoder-list parsing, job manager
-   (success/failure/cancel), settings dialog, updated window tests; FFmpeg integration
-   tests skipped with a reason when FFmpeg is absent.
-7. Update README, IMPLEMENTATION_STATUS, CHANGELOG.
+Goal: create, save, reopen and manage portable projects. No media import yet.
 
-Out of scope for Phase 1: project files, media import, rendering, AI.
+1. `core/project.py` — dataclasses `Project` (id, name, created/modified, schema_version,
+   project settings), `OutputProfile` (name, width, height, fps, aspect; presets
+   9:16 1080×1920, 1:1 1080×1080, 16:9 1920×1080, 4:5 1080×1350, custom),
+   `MediaAsset` reference model (path, relative path, fingerprint — data model only,
+   populated in Phase 3), and an empty `EditRecipe` placeholder structure.
+2. `core/serialization.py` — `to_dict`/`from_dict`, schema validation, migration hook
+   for future `schema_version`s; rejects unknown future versions with a clear message.
+3. `services/project_service.py` — new / open / save / save-as / close; project folder
+   layout (`project.json`, `exports/`, `history/` reserved); atomic writes; backup of the
+   previous `project.json` on save; dirty-state tracking; recent projects list
+   (in settings, missing entries pruned); file lock to detect the same project open twice.
+4. UI — File menu: New Project (dialog: name, location, output profile), Open, Open
+   Recent, Save, Save As, Close; window title shows project name and `*` when unsaved;
+   unsaved-changes prompt on close/new/open; Project Settings dialog (name, output
+   profile, export folder).
+5. Tests — model round-trips, migration/version handling, corrupt project file, save
+   atomicity, recent list behaviour, UI flows with pytest-qt (dialogs driven
+   programmatically).
+6. Update README, IMPLEMENTATION_STATUS, CHANGELOG, MANUAL_TESTS.
+
+Out of scope for Phase 2: importing media, thumbnails, timeline editing, rendering.

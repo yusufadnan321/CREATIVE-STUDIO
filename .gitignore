@@ -13,6 +13,9 @@ dist/
 *.log
 *.log.*
 
+# Portable FFmpeg binaries (large, third-party)
+tools/ffmpeg/
+
 # Media outputs and caches (never commit user media or renders)
 exports/
 proxies/

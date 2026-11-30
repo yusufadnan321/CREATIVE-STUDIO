@@ -2,6 +2,44 @@
 
 All notable changes are recorded here, grouped by phase.
 
+## Phase 1 — Environment integration & app shell (2026-11-30)
+
+### Added
+- `media/process.py`: subprocess runner (argument lists only, `CREATE_NO_WINDOW`,
+  timeout, cancellation, UTF-8 decoding with replacement).
+- `media/ffmpeg_locator.py`: FFmpeg/FFprobe discovery and validation. Also reads the
+  current PATH from the Windows registry so FFmpeg installed while the app (or the
+  editor) is running is found without a restart.
+- `media/encoders.py`: encoder listing, real test encodes, readable failure reasons,
+  capability cache (`<cache>\encoder_capabilities.json`).
+- `services/jobs.py`: `JobManager` background job framework.
+- `services/environment.py`: FFmpeg/encoder status service.
+- `app/context.py`: `AppContext` service wiring and runtime settings application.
+- `ui/signals.py`, `ui/dialogs/settings_dialog.py`, `ui/panels/placeholder.py`,
+  `ui/widgets/ffmpeg_status.py`.
+- `errors.OperationCancelled`.
+- Tests: `test_process`, `test_ffmpeg_locator`, `test_encoders`, `test_jobs`,
+  `test_environment`, `test_context`, `test_settings_dialog`, `test_ffmpeg_real`;
+  shared fakes in `tests/conftest.py`. Total 80 tests.
+- `.gitattributes` (consistent line endings).
+
+### Changed
+- `ui/main_window.py`: now takes an `AppContext`; adds View/Tools menus, placeholder
+  docks, FFmpeg status indicator.
+- `app/main.py`: builds `AppContext`; `--smoke-test` now waits for the start-up FFmpeg
+  check (exit code 3 on a 120 s timeout); services shut down cleanly on exit.
+- `pyproject.toml`: `tests` added to pytest `pythonpath` (shared test helpers).
+- `PROJECT_PLAN.md`: hardware table updated with confirmed encoder results; Phase 2 plan.
+
+### System changes
+- Installed FFmpeg 9.1 full build with `winget install Gyan.FFmpeg` (approved by user);
+  winget added its `bin` folder to the user PATH.
+- Git repository initialised; Phase 0 pushed to
+  https://github.com/yusufadnan321/CREATIVE-STUDIO (`main`).
+
+### Dependencies
+- No new Python packages.
+
 ## Phase 0 — Planning & foundation (2026-11-30)
 
 ### Added — documentation

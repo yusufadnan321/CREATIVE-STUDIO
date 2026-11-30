@@ -41,3 +41,9 @@ class ExternalToolError(CreativeStudioError):
     """An external program (e.g. FFmpeg) is missing or failed."""
 
     default_user_message = "A required external tool is missing or failed."
+
+
+class OperationCancelled(CreativeStudioError):
+    """A long-running operation was cancelled by the user or by shutdown."""
+
+    default_user_message = "The operation was cancelled."
