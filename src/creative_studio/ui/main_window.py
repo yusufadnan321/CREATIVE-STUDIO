@@ -1,8 +1,8 @@
 """Main application window.
 
-Layout: Preview in the centre (placeholder), Media Library on the left, Properties on
-the right (placeholder), Timeline at the bottom (placeholder). The status bar shows
-running jobs, low disk space and FFmpeg availability.
+Layout: Preview in the centre (source monitor + timeline playback), Media Library on
+the left, Properties on the right (placeholder), Timeline at the bottom. The status bar
+shows running jobs, low disk space and FFmpeg availability.
 """
 
 from __future__ import annotations
@@ -24,8 +24,10 @@ from creative_studio.storage.disk_space import format_size
 from creative_studio.ui.dialogs.new_project_dialog import NewProjectDialog, default_projects_dir
 from creative_studio.ui.dialogs.settings_dialog import SettingsDialog
 from creative_studio.ui.panels.media_library_panel import MediaLibraryPanel
-from creative_studio.ui.panels.placeholder import PlaceholderPanel, placeholder_dock
-from creative_studio.ui.signals import EnvironmentSignals, ProjectSignals
+from creative_studio.ui.panels.placeholder import placeholder_dock
+from creative_studio.ui.panels.preview_panel import PreviewPanel
+from creative_studio.ui.panels.timeline_panel import TimelinePanel
+from creative_studio.ui.signals import EnvironmentSignals, ProjectSignals, TimelineSignals
 from creative_studio.ui.widgets.ffmpeg_status import FFmpegStatusLabel
 from creative_studio.ui.widgets.job_progress import JobProgressWidget
 
@@ -33,8 +35,7 @@ log = logging.getLogger(__name__)
 
 # Placeholder docks: (title, planned phase, object name, dock area)
 PLACEHOLDER_DOCKS = (
-    ("Properties", 6, "propertiesDock", Qt.DockWidgetArea.RightDockWidgetArea),
-    ("Timeline", 4, "timelineDock", Qt.DockWidgetArea.BottomDockWidgetArea),
+    ("Properties", 5, "propertiesDock", Qt.DockWidgetArea.RightDockWidgetArea),
 )
 
 
@@ -45,9 +46,14 @@ class MainWindow(QMainWindow):
         self.resize(1360, 820)
         self.setMinimumSize(900, 560)
 
-        self.preview = PlaceholderPanel("Preview", 3, self)
-        self.preview.setObjectName("previewPanel")
+        self.preview = PreviewPanel(context, self)
+        self.preview.status_message.connect(lambda text: self.statusBar().showMessage(text, 8000))
         self.setCentralWidget(self.preview)
+
+        # Undo/redo actions exist before the timeline panel, which shows them as buttons.
+        self.undo_action = self._action("&Undo", self.undo, QKeySequence.StandardKey.Undo, name="undoAction")
+        self.redo_action = self._action("&Redo", self.redo, QKeySequence.StandardKey.Redo, name="redoAction")
+        self.redo_action.setShortcuts([QKeySequence(QKeySequence.StandardKey.Redo), QKeySequence("Ctrl+Y")])
 
         self.media_panel = MediaLibraryPanel(context, self)
         self.media_panel.new_project_requested.connect(self.new_project)
@@ -58,12 +64,19 @@ class MainWindow(QMainWindow):
         media_dock.setObjectName("mediaLibraryDock")
         media_dock.setWidget(self.media_panel)
         self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, media_dock)
-        self.docks = {"mediaLibraryDock": media_dock}
+        self.timeline_panel = TimelinePanel(context, self.undo_action, self.redo_action, self)
+        self.timeline_panel.status_message.connect(lambda text: self.statusBar().showMessage(text, 8000))
+        timeline_dock = QDockWidget("Timeline", self)
+        timeline_dock.setObjectName("timelineDock")
+        timeline_dock.setWidget(self.timeline_panel)
+        self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, timeline_dock)
+        self.docks = {"mediaLibraryDock": media_dock, "timelineDock": timeline_dock}
         for title, phase, name, area in PLACEHOLDER_DOCKS:
             dock = placeholder_dock(title, phase, name, self)
             self.addDockWidget(area, dock)
             self.docks[name] = dock
         self.resizeDocks([media_dock], [520], Qt.Orientation.Horizontal)
+        self._connect_editing()
         self._default_state = QByteArray(self.saveState())
 
         self.job_progress = JobProgressWidget(context.jobs, self)
@@ -81,6 +94,8 @@ class MainWindow(QMainWindow):
         self.env_signals.status_changed.connect(self.on_environment_status)
         self.project_signals = ProjectSignals(context.projects, self)
         self.project_signals.changed.connect(self.on_project_changed)
+        self.timeline_signals = TimelineSignals(context.timeline, self)
+        self.timeline_signals.changed.connect(self.update_undo_actions)
 
         self._build_menus()
         self.on_project_changed()
@@ -116,6 +131,15 @@ class MainWindow(QMainWindow):
         file_menu.addAction(self.import_action)
         file_menu.addSeparator()
         file_menu.addAction(self._action("E&xit", self.close, QKeySequence.StandardKey.Quit, name="exitAction"))
+
+        edit_menu = bar.addMenu("&Edit")
+        edit_menu.addAction(self.undo_action)
+        edit_menu.addAction(self.redo_action)
+        edit_menu.addSeparator()
+        self.add_to_timeline_action = self._action("&Add Selected Media to Timeline", self.add_selected_to_timeline,
+                                                   QKeySequence("Ctrl+T"), name="addToTimelineAction")
+        edit_menu.addAction(self.add_to_timeline_action)
+        edit_menu.addAction(self._action("&Play / Pause (Space)", self.preview.toggle_play, name="playPauseAction"))
 
         view_menu = bar.addMenu("&View")
         for dock in self.docks.values():
@@ -160,8 +184,9 @@ class MainWindow(QMainWindow):
             title = f"{projects.project.name}{'*' if projects.is_dirty else ''} — {title}"
         self.setWindowTitle(title)
         for action in (self.save_action, self.close_action, self.import_action,
-                       self.recheck_media_action, self.clean_cache_action):
+                       self.recheck_media_action, self.clean_cache_action, self.add_to_timeline_action):
             action.setEnabled(is_open)
+        self.update_undo_actions()
 
     def new_project(self) -> None:
         if not self.maybe_save_changes():
@@ -249,6 +274,7 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"Cache cleaned: {format_size(freed)} freed", 8000)
         if clicked is everything:
             self.media_panel.model.clear_thumbnail_cache()
+            self.timeline_panel.view.clear_thumbnail_cache()
             self.media_panel.recheck()   # recreates thumbnails in the background
 
     def update_disk_warning(self) -> None:
@@ -260,6 +286,41 @@ class MainWindow(QMainWindow):
             self.disk_warning.show()
         else:
             self.disk_warning.hide()
+
+    # ----------------------------------------------------------------- editing
+    def _connect_editing(self) -> None:
+        self.media_panel.current_media_changed.connect(self.preview.load_media)
+        self.media_panel.add_to_timeline_requested.connect(self.timeline_panel.add_media)
+        self.timeline_panel.add_selected_requested.connect(self.add_selected_to_timeline)
+        self.timeline_panel.seek_requested.connect(self.preview.show_timeline)
+        self.timeline_panel.edit_clip_requested.connect(self.preview.edit_clip)
+        self.preview.timeline_position_changed.connect(self.timeline_panel.set_playhead)
+
+    def add_selected_to_timeline(self) -> None:
+        ids = self.media_panel.selected_ids()
+        if not ids:
+            self.statusBar().showMessage("Select media in the library first", 5000)
+            return
+        self.timeline_panel.add_media(ids)
+
+    def undo(self) -> None:
+        text = self.context.timeline.undo()
+        if text:
+            self.statusBar().showMessage(f"Undo: {text}", 4000)
+
+    def redo(self) -> None:
+        text = self.context.timeline.redo()
+        if text:
+            self.statusBar().showMessage(f"Redo: {text}", 4000)
+
+    def update_undo_actions(self) -> None:
+        timeline = self.context.timeline
+        self.undo_action.setEnabled(timeline.can_undo)
+        self.redo_action.setEnabled(timeline.can_redo)
+        self.undo_action.setText(f"&Undo {timeline.undo_text}".rstrip())
+        self.redo_action.setText(f"&Redo {timeline.redo_text}".rstrip())
+        self.undo_action.setToolTip(f"Undo {timeline.undo_text} (Ctrl+Z)" if timeline.can_undo else "Nothing to undo")
+        self.redo_action.setToolTip(f"Redo {timeline.redo_text} (Ctrl+Y)" if timeline.can_redo else "Nothing to redo")
 
     # ----------------------------------------------------------- other actions
     def reset_layout(self) -> None:
@@ -314,6 +375,7 @@ class MainWindow(QMainWindow):
             return
         log.info("Main window closing")
         self.context.jobs.cancel_all()
+        self.preview.shutdown()
         self.media_panel.detach()
         self.job_progress.detach()
         super().closeEvent(event)

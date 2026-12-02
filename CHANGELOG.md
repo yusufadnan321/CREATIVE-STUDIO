@@ -2,6 +2,56 @@
 
 All notable changes are recorded here, grouped by phase.
 
+## Phase 3 — Preview, trimming & timeline (2026-12-02)
+
+### Added
+- `core/timeline.py` (clips, timeline, range rules), `core/commands.py` (undo/redo
+  commands, `UndoStack`).
+- `media/preview.py`: FFmpeg frame streaming and single-frame decoding scaled to the
+  preview size; `ffplay` audio; `FFmpegPreviewBackend`.
+- `services/playback.py` (playback engine: timing, prefetch at cuts),
+  `services/playlist.py` (segments), `services/still_grabber.py` (single-frame decoding
+  with cache); `services/timeline_service.py` (undoable timeline edits).
+- UI: `ui/panels/preview_panel.py` (Source/Timeline preview, In/Out trimming, image
+  durations, add/update clips), `ui/panels/timeline_panel.py`,
+  `ui/widgets/timeline_view.py`, `ui/widgets/video_view.py`, `ui/widgets/scrub_bar.py`,
+  `ui/widgets/transport_bar.py`, `ui/widgets/trim_controls.py`;
+  Edit menu with Undo/Redo and Add Selected Media to Timeline; `TimelineSignals`.
+- `errors.EditError`; `ui.formatting.format_timecode`.
+- Settings: `preview_height` (360/540/720, default 540), `preview_volume` (default 80);
+  `AppContext.save_preferences()`.
+- Tests: `test_timeline`, `test_timeline_service`, `test_playback`, `test_preview_args`,
+  `test_preview_real`, `test_editing_workspace`; `FakePreviewBackend` in `conftest.py`.
+  Total 280 tests.
+- `docs/MANUAL_TESTS.md`: Phase 3 checklist.
+
+### Changed
+- Project format **schema version 2** (adds `timeline`); version 1 projects are migrated
+  on open. Older app versions will refuse v2 projects with a clear "newer version" message.
+- `AppContext`: adds `timeline` (TimelineService) and `preview_backend`.
+- Media Library: selecting an item previews it; items can be dragged onto the timeline;
+  right-click → Add to Timeline; removing items used on the timeline asks and removes
+  their clips.
+- Main window: real Preview (centre) and Timeline (bottom dock); Properties placeholder
+  now says Phase 5.
+- `PROJECT_PLAN.md`: roadmap re-numbered — Phase 3 is "Preview, trimming & timeline"
+  (former phases 3 and 4 combined, per the user's brief); output profiles and Project
+  Settings moved to Phase 4 with rendering; later phases each move one number earlier
+  (Text & transitions = 5 … Extensions = 14). Package docstrings updated.
+
+### Decisions
+- **Preview without Qt Multimedia.** `PySide6-Essentials` does not include QtMultimedia
+  (the Phase 0 plan was wrong about this); adding `PySide6-Addons` would be a large extra
+  dependency. The preview instead uses FFmpeg (frames scaled at decode time, streamed over
+  a pipe) and `ffplay` for sound — no new dependency, every FFmpeg format supported,
+  light on the reference CPU. Trade-off: sound starts ~0.2–0.3 s late at Play and at cuts.
+- Timeline clips reference media by id and store only the source range; timeline
+  positions are derived from order, so reordering can never create gaps or overlaps.
+- Undo history is per session and covers timeline edits.
+
+### Dependencies
+- No new Python packages. Uses `ffplay.exe` from the existing FFmpeg install (optional).
+
 ## Phase 2 — Media import & management (2026-12-02)
 
 ### Added

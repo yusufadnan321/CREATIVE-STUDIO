@@ -1,0 +1,138 @@
+"""Undo/redo: command objects and the undo stack (no Qt).
+
+Every undoable timeline edit is a :class:`Command` with ``redo`` and ``undo``. The
+:class:`UndoStack` executes commands, remembers them, and walks backwards/forwards.
+Commands refer to clips by id, so they stay valid while other clips move around.
+"""
+
+from __future__ import annotations
+
+import copy
+from abc import ABC, abstractmethod
+
+from creative_studio.core.timeline import Clip, Timeline
+
+DEFAULT_UNDO_LIMIT = 200
+
+
+class Command(ABC):
+    text: str = ""
+
+    @abstractmethod
+    def redo(self, timeline: Timeline) -> None: ...
+
+    @abstractmethod
+    def undo(self, timeline: Timeline) -> None: ...
+
+
+class AddClips(Command):
+    def __init__(self, clips: list[Clip], index: int) -> None:
+        self.clips = [copy.copy(c) for c in clips]
+        self.index = index
+        self.text = "Add Clip" if len(clips) == 1 else f"Add {len(clips)} Clips"
+
+    def redo(self, timeline: Timeline) -> None:
+        timeline.insert(self.index, [copy.copy(c) for c in self.clips])
+
+    def undo(self, timeline: Timeline) -> None:
+        timeline.remove([c.id for c in self.clips])
+
+
+class RemoveClips(Command):
+    def __init__(self, clip_ids: list[str]) -> None:
+        self.clip_ids = list(dict.fromkeys(clip_ids))
+        self.removed: list[tuple[int, Clip]] = []
+        self.text = "Remove Clip" if len(self.clip_ids) == 1 else f"Remove {len(self.clip_ids)} Clips"
+
+    def redo(self, timeline: Timeline) -> None:
+        self.removed = timeline.remove(self.clip_ids)
+
+    def undo(self, timeline: Timeline) -> None:
+        timeline.restore(self.removed)
+
+
+class MoveClip(Command):
+    text = "Move Clip"
+
+    def __init__(self, clip_id: str, to_index: int) -> None:
+        self.clip_id = clip_id
+        self.to_index = to_index
+        self.from_index: int | None = None
+
+    def redo(self, timeline: Timeline) -> None:
+        self.from_index = timeline.move(self.clip_id, self.to_index)
+
+    def undo(self, timeline: Timeline) -> None:
+        assert self.from_index is not None
+        timeline.move(self.clip_id, self.from_index)
+
+
+class SetClipRange(Command):
+    def __init__(self, clip_id: str, start: float, end: float, text: str = "Trim Clip") -> None:
+        self.clip_id = clip_id
+        self.start, self.end = start, end
+        self.old: tuple[float, float] | None = None
+        self.text = text
+
+    def redo(self, timeline: Timeline) -> None:
+        self.old = timeline.set_range(self.clip_id, self.start, self.end)
+
+    def undo(self, timeline: Timeline) -> None:
+        assert self.old is not None
+        timeline.set_range(self.clip_id, *self.old)
+
+
+class UndoStack:
+    """Linear history. Pushing after an undo discards the redo branch."""
+
+    def __init__(self, limit: int = DEFAULT_UNDO_LIMIT) -> None:
+        self.limit = limit
+        self._done: list[Command] = []
+        self._undone: list[Command] = []
+
+    def push(self, command: Command, timeline: Timeline) -> None:
+        """Execute ``command``; it is recorded only if it succeeds."""
+        command.redo(timeline)
+        self._done.append(command)
+        self._undone.clear()
+        if len(self._done) > self.limit:
+            del self._done[0]
+
+    def undo(self, timeline: Timeline) -> Command | None:
+        if not self._done:
+            return None
+        command = self._done.pop()
+        command.undo(timeline)
+        self._undone.append(command)
+        return command
+
+    def redo(self, timeline: Timeline) -> Command | None:
+        if not self._undone:
+            return None
+        command = self._undone.pop()
+        command.redo(timeline)
+        self._done.append(command)
+        return command
+
+    def clear(self) -> None:
+        self._done.clear()
+        self._undone.clear()
+
+    @property
+    def can_undo(self) -> bool:
+        return bool(self._done)
+
+    @property
+    def can_redo(self) -> bool:
+        return bool(self._undone)
+
+    @property
+    def undo_text(self) -> str:
+        return self._done[-1].text if self._done else ""
+
+    @property
+    def redo_text(self) -> str:
+        return self._undone[-1].text if self._undone else ""
+
+    def __len__(self) -> int:
+        return len(self._done)

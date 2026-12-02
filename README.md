@@ -5,16 +5,18 @@ finished creative outputs — promotional videos, social reels/shorts, product a
 educational clips and personal projects. Local-first, non-destructive, with optional
 AI assistance that you control.
 
-> **Status:** Phase 2 complete. You can create projects, import and organise video,
-> image and audio files, and find moved media. Preview, editing and export are
-> **not yet implemented** (those panels say so).
-> See `IMPLEMENTATION_STATUS.md` and `PROJECT_PLAN.md`.
+> **Status:** Phase 3 complete. You can create projects, import and organise media,
+> preview and trim videos, and arrange clips and photos on a timeline with undo/redo.
+> **Export (rendering a finished video) is not implemented yet** — it is the next phase.
+> Text, transitions and audio tracks come later. See `IMPLEMENTATION_STATUS.md` and
+> `PROJECT_PLAN.md`.
 
 ## Requirements
 
 - Windows 10/11 (64-bit)
 - Python 3.12 (3.13 should work; 3.12 is what is tested)
-- FFmpeg and FFprobe (64-bit) — see below
+- FFmpeg and FFprobe (64-bit) — see below. `ffplay` (included in the usual Windows FFmpeg
+  builds) is used for preview sound; without it, preview is silent
 - ~300 MB disk for the virtual environment, plus space for caches and exports
 
 GPU acceleration is optional and will be detected automatically. CPU rendering always works.
@@ -88,6 +90,42 @@ removes the reference. If a file is moved or renamed, it is marked **MISSING**:
 A warning appears when the drive holding the project has less than 2 GB free
 (`low_disk_space_gb` in settings).
 
+## Preview, trimming and the timeline
+
+**Preview (centre)** has two modes:
+
+- **Source** — click a library item to preview it. Play/pause (**Space**), step one frame
+  (**,** / **.**, or **←** / **→** when the preview has focus), drag the position bar to scrub.
+  Choose the part to use with **Set In (I)** / **Set Out (O)** or by typing the times;
+  the yellow band shows the selection and **Play In→Out** checks it. **Add to Timeline**
+  appends that part as a clip. Photos get a **Show for** duration instead (default 3 s).
+- **Timeline** — plays all clips one after another. Click the timeline ruler (or a clip)
+  to jump there.
+
+**Timeline (bottom)**:
+
+| Action | How |
+|---|---|
+| Add media | Drag items from the library onto the timeline (drop where you want them), right-click → **Add to Timeline**, **Add Selected Media**, or **Edit → Add Selected Media to Timeline** (Ctrl+T) |
+| Reorder | Drag a clip left/right, or **◀ Move** / **Move ▶** (Alt+←/→) |
+| Trim an existing clip | Double-click it (or **Edit Clip…** / Enter) → change In/Out in the preview → **Update Clip** |
+| Remove | Select and press **Delete** (Ctrl+click selects several). The media stays in the library |
+| Undo / Redo | **Ctrl+Z** / **Ctrl+Y** (also in the Edit menu and the timeline toolbar) |
+| Zoom | Zoom slider, **Fit** |
+
+The timeline is saved in `project.json` and restored when the project is opened. Undo
+history covers timeline edits in the current session; it is cleared when another project
+is opened. Audio files can be previewed but not yet placed on the timeline (audio tracks
+are a later phase). Removing a library item that is used on the timeline asks first and
+removes its clips too (this cannot be undone).
+
+**How preview works (lightweight by design):** FFmpeg decodes frames already scaled down
+to the preview size (360p / 540p / 720p, chosen next to the volume slider) and streams
+them to the app; sound is played by `ffplay` without a window. Nothing is written to
+disk and originals are only read. On the reference PC (i5-7500) 1080p footage previews
+at full frame rate. Very heavy footage (4K, HEVC) may play with dropped frames — lower
+the preview size; proxies are planned for a later phase.
+
 ## Launch
 
 ```powershell
@@ -123,7 +161,7 @@ Tests never touch your real settings or logs: each test uses a temporary
 | App cache (encoder test results) | `%LOCALAPPDATA%\CreativeStudio\cache\` — changeable in Tools → Settings |
 | Projects | Folders you choose; default `Documents\Creative Studio Projects` |
 | Thumbnails and other generated data | `<project>\cache\` — Tools → Clean Project Cache |
-| API keys (from Phase 11) | Windows Credential Manager only — never in files |
+| API keys (from Phase 9) | Windows Credential Manager only — never in files |
 
 Set `CREATIVE_STUDIO_HOME` to keep all of the above (except projects) in one folder.
 Original media files are never modified.
@@ -161,3 +199,11 @@ tools/                 developer scripts; optional portable FFmpeg in tools\ffmp
   "minimum required Nvidia driver for nvenc is 610.00" on older NVIDIA cards.
 - **`ffmpeg` works in a new terminal but not in an already-open one** — that terminal has
   the old PATH; open a new one. The app itself reads the current PATH from the registry.
+- **Preview has no sound / the volume control is greyed out** — `ffplay.exe` was not
+  found next to `ffmpeg.exe`. Use a full FFmpeg build (e.g. the winget package above).
+- **Preview is choppy** — choose a lower preview size (e.g. "Preview 360p"). This only
+  affects the preview, never the exported video.
+- **Sound starts a fraction of a second after the picture** (when you press Play and at
+  each cut) — a known preview limitation: each clip's sound starts a new `ffplay` process,
+  which took about 0.2–0.3 s to start on the reference PC. Exports (next phase) are not
+  affected.

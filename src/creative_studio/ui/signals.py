@@ -13,6 +13,7 @@ from creative_studio.services.environment import EnvironmentService, Environment
 from creative_studio.services.jobs import JobManager, JobSnapshot
 from creative_studio.services.media_library import MediaLibraryService
 from creative_studio.services.project_service import ProjectService
+from creative_studio.services.timeline_service import TimelineService
 
 
 class JobSignals(QObject):
@@ -55,3 +56,11 @@ class MediaSignals(QObject):
     def __init__(self, media: MediaLibraryService, parent: QObject | None = None) -> None:
         super().__init__(parent)
         media.add_listener(self.changed.emit)
+
+
+class TimelineSignals(QObject):
+    changed = Signal()  # clips added/removed/moved/trimmed, undo/redo, project switched
+
+    def __init__(self, timeline: TimelineService, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        timeline.add_listener(self.changed.emit)

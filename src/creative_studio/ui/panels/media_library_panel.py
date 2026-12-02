@@ -75,6 +75,8 @@ class MediaLibraryPanel(QWidget):
     open_project_requested = Signal()
     status_message = Signal(str)
     import_finished = Signal()
+    current_media_changed = Signal(str)        # exactly one item selected (or activated)
+    add_to_timeline_requested = Signal(list)   # media ids
 
     def __init__(self, context: AppContext, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -183,6 +185,10 @@ class MediaLibraryPanel(QWidget):
             view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             view.customContextMenuRequested.connect(self._show_context_menu)
             view.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+            view.setDragEnabled(True)   # drag onto the timeline
+            view.setDragDropMode(QAbstractItemView.DragDropMode.DragOnly)
+            view.selectionModel().selectionChanged.connect(self._on_selection_changed)
+            view.activated.connect(self._on_activated)
 
         self.no_project_page = self._message_page(
             "No project is open.\nCreate or open a project to import media.",
@@ -321,6 +327,16 @@ class MediaLibraryPanel(QWidget):
     def select_ids(self, ids: list[str]) -> None:
         self._restore_selection(ids)
 
+    def _on_selection_changed(self, *_args) -> None:
+        ids = self.selected_ids()
+        if len(ids) == 1:
+            self.current_media_changed.emit(ids[0])
+
+    def _on_activated(self, index) -> None:
+        item = self.model.item_at(index.row())
+        if item is not None:
+            self.current_media_changed.emit(item.id)
+
     def _restore_selection(self, ids: list[str]) -> None:
         wanted = set(ids)
         for view in (self.grid, self.table):
@@ -385,6 +401,8 @@ class MediaLibraryPanel(QWidget):
         if not items:
             return
         menu = QMenu(self)
+        menu.addAction("Add to Timeline", lambda: self.add_to_timeline_requested.emit([i.id for i in items]))
+        menu.addSeparator()
         category_menu = menu.addMenu("Set Category")
         category_menu.addAction("(None)", lambda: self.set_category(""))
         for category in self._media.categories():
@@ -418,10 +436,15 @@ class MediaLibraryPanel(QWidget):
         if not items:
             return
         names = "\n".join(i.filename for i in items[:10]) + ("\n…" if len(items) > 10 else "")
+        ids = [i.id for i in items]
+        used = self.context.timeline.clips_using(ids)
+        timeline_note = (f"\n\n{used} clip(s) on the timeline use these items and will be removed from "
+                         "the timeline too. This cannot be undone.") if used else ""
         if self._ask("Remove from project",
                      f"Remove {len(items)} item(s) from this project?\n\n{names}\n\n"
-                     "The original files will NOT be deleted from your computer."):
-            count = self._media.remove([i.id for i in items])
+                     f"The original files will NOT be deleted from your computer.{timeline_note}"):
+            self.context.timeline.purge_media(ids)
+            count = self._media.remove(ids)
             self.status_message.emit(f"Removed {count} item(s) from the project (original files kept)")
 
     def recheck(self) -> None:

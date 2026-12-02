@@ -51,3 +51,28 @@ sizes/dates to confirm nothing changes.
 | 2.14 | Tools → Clean Project Cache… → Remove all | Freed size shown; thumbnails reappear shortly; original files untouched | ☐ pending user check |
 | 2.15 | Edit something, then close the window | Prompt Save / Discard / Cancel; Cancel keeps the app open | ☐ pending user check |
 | 2.16 | Compare your original files' size and "Date modified" with your notes | Unchanged | ☐ pending user check |
+
+## Phase 3 — Preview, trimming & timeline
+
+Use a project with a few of **your own** phone videos, a photo and an MP3.
+
+| # | Step | Expected | Result |
+|---|---|---|---|
+| 3.1 | Click a video in the Media Library | Preview (Source) shows its picture, name and resolution; time "0:00.00 / length" | ✅ 2026-12-02 scripted real app + screenshot (assistant); ☐ user check |
+| 3.2 | Press Play (or Space), then Pause | Video plays smoothly, position and position bar move; pause stops immediately | ✅ frame rate measured ~29 fps on 1080p (assistant); ☐ user check by eye |
+| 3.3 | Drag along the position bar; press **,** and **.** | Picture follows the drag (short delay is normal); one-frame steps | ☐ pending user check |
+| 3.4 | Play a clip with sound; change the volume; mute | **Sound is heard** and roughly in sync (may start ~0.2 s late); volume/mute work | ☐ **pending user check — not verifiable by the assistant** |
+| 3.5 | Portrait phone video | Shown upright with black bars at the sides | ✅ synthetic portrait clip (assistant); ☐ real phone clip |
+| 3.6 | Move to 0:02, press **I**; move to 0:06, press **O**; Play In→Out | Yellow band shows 2–6 s; "Clip length 0:04.00"; plays only that part | ☐ pending user check |
+| 3.7 | Add to Timeline | Clip appears at the end of the timeline with thumbnail, name, length; title gets `*` | ✅ scripted (assistant); ☐ user check |
+| 3.8 | Select a photo, set "Show for" 5 s, Add to Timeline | 5-second photo clip on the timeline | ☐ pending user check |
+| 3.9 | Drag a library item onto the timeline between two clips | Inserted where the yellow marker was | ☐ pending user check |
+| 3.10 | Drag a timeline clip to another position; use Move ◀ / Move ▶ | Order changes; Ctrl+Z undoes, Ctrl+Y redoes; Edit menu names the action | ☐ pending user check |
+| 3.11 | Double-click a clip, change In/Out, Update Clip | Clip length on the timeline changes; Ctrl+Z restores it | ☐ pending user check |
+| 3.12 | Select a clip, press Delete; then Ctrl+Z | Clip removed (media stays in library); undo brings it back in place | ☐ pending user check |
+| 3.13 | Click the timeline ruler, press Play | Preview switches to Timeline and plays the clips in order across the cuts; red playhead follows | ✅ scripted (assistant); ☐ user check |
+| 3.14 | Save, close the project, reopen | Same clips, order and trims; preview opens on Timeline | ✅ scripted (assistant); ☐ user check |
+| 3.15 | Remove from the library a video that is used on the timeline | Warning names how many clips will be removed; Yes removes item and its clips | ☐ pending user check |
+| 3.16 | Rename an original file used on the timeline, Tools → Re-check Media Files | Timeline clip turns red "MISSING"; preview at that clip says "Media file missing" | ☐ pending user check |
+| 3.17 | Change "Preview 540p" to 360p and 720p while playing | Playback continues at the new size; choice remembered after restart | ☐ pending user check |
+| 3.18 | Open Task Manager while playing, then close the app | One `ffmpeg.exe` (+ `ffplay.exe`) while playing; none left after closing | ✅ scripted process count (assistant); ☐ optional |

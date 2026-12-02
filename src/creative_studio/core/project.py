@@ -3,7 +3,8 @@
 A project is a folder::
 
     <Project Folder>\\
-        project.json        all project data (no secrets, no media copies)
+        project.json        all project data: media references, categories, timeline
+                            (no secrets, no media copies)
         project.json.bak    previous version, written on every save
         cache\\              generated data (thumbnails, …) — safe to delete
         exports\\            default export location (later phases)
@@ -20,12 +21,13 @@ from datetime import datetime, timezone
 from typing import Any
 
 from creative_studio.core.media import MediaItem
+from creative_studio.core.timeline import Timeline
 
 PROJECT_FILE_NAME = "project.json"
 CACHE_DIR_NAME = "cache"
 THUMBNAIL_DIR_NAME = "thumbnails"
 EXPORTS_DIR_NAME = "exports"
-PROJECT_SCHEMA_VERSION = 1
+PROJECT_SCHEMA_VERSION = 2   # 1: media + categories; 2: adds the timeline
 FORMAT_MARKER = "creative-studio-project"
 
 
@@ -42,6 +44,7 @@ class Project:
     name: str
     media: list[MediaItem] = field(default_factory=list)
     categories: list[str] = field(default_factory=list)
+    timeline: Timeline = field(default_factory=Timeline)
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
     created_at: str = field(default_factory=_now)
     modified_at: str = field(default_factory=_now)
@@ -59,6 +62,7 @@ class Project:
             "modified_at": self.modified_at,
             "categories": list(self.categories),
             "media": [m.to_dict() for m in self.media],
+            "timeline": self.timeline.to_dict(),
         }
 
     @classmethod
@@ -76,6 +80,11 @@ class Project:
         data = migrate(data)
         try:
             media = [MediaItem.from_dict(m) for m in data.get("media", [])]
+            timeline = Timeline.from_dict(data.get("timeline"))
+            known = {m.id for m in media}
+            unknown = [c for c in timeline.clips if c.media_id not in known]
+            if unknown:
+                raise ValueError(f"{len(unknown)} timeline clip(s) refer to unknown media")
             return cls(
                 id=str(data["id"]),
                 name=str(data["name"]),
@@ -83,6 +92,7 @@ class Project:
                 modified_at=str(data.get("modified_at") or _now()),
                 categories=[str(c) for c in data.get("categories", [])],
                 media=media,
+                timeline=timeline,
             )
         except (KeyError, TypeError, ValueError) as exc:
             raise ProjectFormatError(f"The project file is damaged ({exc}).") from exc
@@ -90,6 +100,11 @@ class Project:
 
 def migrate(data: dict[str, Any]) -> dict[str, Any]:
     """Upgrade older project data to the current schema. One step per version."""
-    # No older versions exist yet. Future example:
-    # if data["schema_version"] == 1: data = _v1_to_v2(data)
+    if data["schema_version"] == 1:
+        data = _v1_to_v2(data)
     return data
+
+
+def _v1_to_v2(data: dict[str, Any]) -> dict[str, Any]:
+    """Version 2 added the timeline; version 1 projects start with an empty one."""
+    return {**data, "schema_version": 2, "timeline": {"clips": []}}

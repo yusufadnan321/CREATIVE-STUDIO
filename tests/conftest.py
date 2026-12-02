@@ -105,24 +105,81 @@ def write_media(folder: Path, name: str, content: bytes | None = None) -> Path:
     return path
 
 
+class FakeStream:
+    """Pre-decoded tiny frames (4×4) for the requested range; no process."""
+
+    def __init__(self, source, start, duration, fps):
+        import queue
+
+        from creative_studio.media.preview import Frame
+
+        self.source, self.start, self.duration = source, start, duration
+        self.frames = queue.Queue()
+        self.error = None
+        self.stopped = False
+        for n in range(int(duration * fps)):
+            self.frames.put(Frame(bytes(48), 4, 4, start + n / fps))
+        self.frames.put(None)
+
+    def stop(self):
+        self.stopped = True
+
+
+class FakeAudio:
+    def __init__(self, source, start, duration, volume):
+        self.source, self.start, self.duration, self.volume = source, start, duration, volume
+        self.stopped = False
+
+    def stop(self):
+        self.stopped = True
+
+
+class FakePreviewBackend:
+    """Stands in for FFmpegPreviewBackend: instant synthetic frames, recorded calls."""
+
+    def __init__(self, audio_available=True):
+        self.audio_available = audio_available
+        self.streams: list[FakeStream] = []
+        self.grabs: list[tuple] = []
+        self.audio: list[FakeAudio] = []
+
+    def open_stream(self, source, start, duration, size, fps):
+        stream = FakeStream(source, start, duration, fps)
+        self.streams.append(stream)
+        return stream
+
+    def grab(self, source, time, size):
+        from creative_studio.media.preview import Frame
+
+        self.grabs.append((str(source), round(time, 3), size))
+        return Frame(bytes(48), 4, 4, time)
+
+    def start_audio(self, source, start, duration, volume):
+        audio = FakeAudio(source, start, duration, volume)
+        self.audio.append(audio)
+        return audio
+
+
 @pytest.fixture
 def make_context(app_paths, job_manager):
-    """Build an AppContext with fake FFmpeg tools, probe and thumbnailer (no real processes)."""
+    """Build an AppContext with fake FFmpeg tools, probe, thumbnailer and preview (no real processes)."""
     from creative_studio.app.context import AppContext, tools_from
     from creative_studio.services.environment import EnvironmentService
     from creative_studio.services.media_library import MediaLibraryService
     from creative_studio.services.project_service import ProjectService
     from creative_studio.storage.settings import AppSettings, SettingsStore
 
-    def factory(locator=None, *, probe=fake_probe, thumbnailer=fake_thumbnailer, tools=None):
+    def factory(locator=None, *, probe=fake_probe, thumbnailer=fake_thumbnailer, tools=None,
+                preview_backend=None):
         locator = locator or FakeLocator()
         env = EnvironmentService(job_manager, locator=locator, detector_factory=FakeDetector)
         projects = ProjectService()
         media = MediaLibraryService(projects, job_manager, tools or tools_from(env),
                                     probe=probe, thumbnailer=thumbnailer)
         app_paths.ensure()
+        backend = preview_backend if preview_backend is not None else FakePreviewBackend()
         return AppContext(app_paths, SettingsStore(app_paths.settings_file), AppSettings(),
-                          job_manager, locator, env, projects, media)
+                          job_manager, locator, env, projects, media, preview_backend=lambda: backend)
 
     return factory
 

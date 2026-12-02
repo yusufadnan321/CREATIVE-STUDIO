@@ -30,19 +30,21 @@ def menu_titles(win):
 def test_title_menus_and_status(window):
     win = window()
     assert win.windowTitle() == f"{APP_NAME} {__version__}"
-    assert menu_titles(win) == ["File", "View", "Tools", "Help"]
+    assert menu_titles(win) == ["File", "Edit", "View", "Tools", "Help"]
     assert win.statusBar().currentMessage() == "Ready"
     assert win.ffmpeg_status.text() == "FFmpeg: not checked"
 
 
 def test_placeholders_are_clearly_labelled(window):
     win = window()
-    assert NOT_IMPLEMENTED in win.centralWidget().text()
+    assert win.centralWidget().objectName() == "previewPanel"   # real since Phase 3
     docks = win.findChildren(QDockWidget)
     assert {d.windowTitle() for d in docks} == {"Media Library", "Properties", "Timeline"}
+    real = {"mediaLibraryDock", "timelineDock"}                  # Phase 2 and Phase 3
     for dock in docks:
-        if dock.objectName() != "mediaLibraryDock":   # the media library is real since Phase 2
+        if dock.objectName() not in real:
             assert NOT_IMPLEMENTED in dock.widget().text()
+            assert "Phase 5" in dock.widget().text()
 
 
 def test_dock_areas(window):

@@ -8,14 +8,18 @@ from __future__ import annotations
 
 import copy
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 from creative_studio.media.ffmpeg_locator import FFmpegInfo, FFmpegLocator
+from creative_studio.media.preview import FFmpegPreviewBackend
 from creative_studio.services.environment import EnvironmentService
 from creative_studio.services.jobs import JobManager
 from creative_studio.services.media_library import MediaLibraryService
+from creative_studio.services.playback import PreviewBackend
 from creative_studio.services.project_service import ProjectService
+from creative_studio.services.timeline_service import TimelineService
 from creative_studio.storage.paths import AppPaths
 from creative_studio.storage.settings import AppSettings, SettingsStore, push_recent
 
@@ -30,6 +34,22 @@ def tools_from(environment: EnvironmentService):
     return tools
 
 
+def preview_backend_from(tools: Callable[[], FFmpegInfo | None]) -> Callable[[], PreviewBackend | None]:
+    """Preview decoding backend for the current FFmpeg (recreated if FFmpeg changes)."""
+    cache: dict[str, FFmpegPreviewBackend] = {}
+
+    def backend() -> PreviewBackend | None:
+        info = tools()
+        if info is None:
+            return None
+        key = str(info.ffmpeg.path)
+        if key not in cache:
+            cache.clear()
+            cache[key] = FFmpegPreviewBackend(info.ffmpeg.path)
+        return cache[key]
+    return backend
+
+
 @dataclass
 class AppContext:
     base_paths: AppPaths            # defaults, before the user's cache override
@@ -40,6 +60,14 @@ class AppContext:
     environment: EnvironmentService
     projects: ProjectService
     media: MediaLibraryService
+    timeline: TimelineService = None              # type: ignore[assignment]  # set in __post_init__
+    preview_backend: Callable[[], PreviewBackend | None] = None   # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        if self.timeline is None:
+            self.timeline = TimelineService(self.projects)
+        if self.preview_backend is None:
+            self.preview_backend = preview_backend_from(tools_from(self.environment))
 
     @classmethod
     def create(cls, base_paths: AppPaths, settings_store: SettingsStore, settings: AppSettings) -> AppContext:
@@ -78,12 +106,20 @@ class AppContext:
         self._save_recent([p for p in self.settings.recent_projects if p.casefold() != folder.casefold()])
 
     def _save_recent(self, recent: list[str]) -> None:
+        self.save_preferences(recent_projects=recent)
+
+    def save_preferences(self, **changes) -> None:
+        """Quietly persist small UI preferences (recent projects, preview size, volume).
+
+        These are conveniences: a failed save is logged and never interrupts the user.
+        """
         new = copy.deepcopy(self.settings)
-        new.recent_projects = recent
+        for name, value in changes.items():
+            setattr(new, name, value)
         try:
             self.settings_store.save(new)
-        except Exception:  # recent list is a convenience; never block opening a project
-            log.exception("Could not save recent projects")
+        except Exception:
+            log.exception("Could not save preferences: %s", ", ".join(changes))
         self.settings = new
 
     def shutdown(self) -> None:

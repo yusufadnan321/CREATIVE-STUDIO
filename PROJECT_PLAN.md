@@ -47,9 +47,9 @@ Core principles:
 | Concern | Choice | Notes |
 |---|---|---|
 | Language | Python 3.12 | |
-| UI | PySide6 (`PySide6-Essentials`) | Essentials includes QtWidgets and QtMultimedia; avoids the larger Addons wheel |
+| UI | PySide6 (`PySide6-Essentials`) | QtWidgets/QtGui; avoids the much larger Addons wheel. **Correction (Phase 3):** Essentials does *not* include QtMultimedia (it is in PySide6-Addons) |
 | Media processing | FFmpeg / FFprobe (external binaries) | Invoked via `subprocess`, never via shell strings; path configurable |
-| Preview playback | Qt Multimedia (`QMediaPlayer`, FFmpeg backend) | Preview only; final output always goes through the FFmpeg render pipeline |
+| Preview playback | FFmpeg frame pipe + `ffplay` for sound (Phase 3) | `ffmpeg` decodes frames already scaled to 360/540/720p and streams raw RGB to the app; `ffplay -nodisp` plays sound. No extra dependency, works with every format FFmpeg reads, light on the CPU. Qt Multimedia (PySide6-Addons, a large extra download) was not needed. Preview only; final output always goes through the FFmpeg render pipeline |
 | Image/video analysis | OpenCV **headless** (`opencv-python-headless`) | The non-headless wheel ships Qt plugins that conflict with PySide6 |
 | Text rendering | Qt (`QPainter`) → transparent PNG overlays | Gives correct shaping for complex scripts (e.g. Bengali, Arabic) independent of the FFmpeg build |
 | Project files | JSON with `schema_version` | Portable; contains no secrets |
@@ -79,9 +79,9 @@ widgets, so they are fully testable without a UI.
 │ render graph  │ usage limits      │                          │
 │ hw detection  │                   │                          │
 ├───────────────┴───────────────────┴──────────────────────────┤
-│ core/          Pure data models + logic: Project, MediaAsset,│
-│                Timeline, Clip, Overlay, AudioTrack,          │
-│                OutputProfile, EditRecipe, Command (undo/redo)│
+│ core/          Pure data models + logic: Project, MediaItem, │
+│                Timeline, Clip, Command/UndoStack (Phase 3);  │
+│                later Overlay, AudioTrack, OutputProfile      │
 │                serialization + schema migration              │
 └──────────────────────────────────────────────────────────────┘
 ```
@@ -159,7 +159,7 @@ User data lives **outside** the source tree:
 
 ```
 MyProject\
-├── project.json        # media references, categories (later: recipe, export presets) — no secrets
+├── project.json        # media references, categories, timeline (later: output profile, export presets) — no secrets
 ├── project.json.bak    # previous save
 ├── cache\              # generated data only (thumbnails; later proxies) — safe to clean
 ├── exports\            # default export location (later phases)
@@ -180,35 +180,41 @@ before the next phase begins.
 | 0 | Planning & foundation | Environment inspection, architecture, roadmap, permanent docs, package skeleton, venv + dependency files, app paths & settings, logging with secret redaction, error-handling conventions, exception hooks, minimal PySide6 entry point, pytest structure. **(complete)** |
 | 1 | Environment integration & app shell | **(complete)** FFmpeg/FFprobe locator (settings path → `tools` folder → `PATH` → registry PATH → well-known folders) with version check, hardware-encoder detection via test encode, background job framework (`JobManager`: progress, cancel), settings dialog (FFmpeg path + Test, cache directory, log level), main-window layout with clearly labelled placeholder docks and FFmpeg status in the status bar, git repository |
 | 2 | Media import & management | **(complete)** Minimal projects (new/open/recent/save/close, unsaved-changes prompt, `project.json` with schema version + backup); import files/folders/drag-drop; FFprobe inspection; thumbnails in the project cache; grid + list library with search, type/category filters, sorting; categories; remove references; missing/changed detection, automatic relocation, relink file / find missing in folder; cache cleanup; low-disk warnings |
-| 3 | Preview & trimming | Preview player (Qt Multimedia), in/out points, clip creation from source ranges, frame-step, still-image durations; project output profiles (9:16, 1:1, 16:9, 4:5, custom) and Project Settings dialog |
-| 4 | Timeline & undo/redo | Sequence model (video track, overlay track, audio tracks), drag-reorder, command-based undo/redo, timeline panel |
-| 5 | Render engine v1 | Recipe → FFmpeg compiler: trim, concat, scale/pad/crop to output profile, images-to-video, encoder selection, export presets, progress, cancel, output verification via FFprobe |
-| 6 | Text & transitions | Text overlays (Qt-rendered PNG for full Unicode shaping), position/timing/style, simple animations, logo/watermark overlays, `xfade` transitions, fades; Properties panel |
-| 7 | Audio | Background music, voice-over, per-clip volume, fades, ducking, loudness normalization (EBU R128) |
-| 8 | Performance | Proxy generation for heavy footage, low-res preview renders, cache size limits, render queue |
-| 9 | Templates & brand profiles | Reusable brand profiles (logo, colours, fonts, intro/outro), project templates, template gallery, import/export |
-| 10 | Integration framework | Provider interface, adapters (OpenAI, Gemini, Anthropic, OpenAI-compatible, a speech-to-text service), keyring credential storage, test-connection, per-task provider selection, consent dialog, usage limits, offline/failed-provider handling |
-| 11 | Local analysis | OpenCV scene detection, blur/brightness/shake scoring, best-frame selection, silence detection — all local |
-| 12 | AI-assisted workflows | AI proposals as recipe diffs (shot ordering, captions, scripts, titles), transcription → captions, accept/reject/revise UI, preview before export |
-| 13 | Version history | Project snapshots, compare/restore, revision requests |
-| 14 | Packaging | PyInstaller build, FFmpeg bundling decision (licence review), installer, first-run setup |
-| 15 | Extensions | Extension/plugin mechanism for new workflows, templates and providers |
+| 3 | Preview, trimming & timeline | **(complete)** Lightweight FFmpeg-based preview (play/pause/seek/frame-step, preview size, volume), source monitor with In/Out trimming and image durations, single-track timeline (add, drag-reorder, remove, drop from library, edit clip range), timeline playback across cuts, command-based undo/redo, timeline saved in `project.json` (schema v2 with migration) |
+| 4 | Render engine v1 & output profiles | Project output profiles (9:16, 1:1, 16:9, 4:5, custom) and Project Settings dialog; timeline → FFmpeg compiler: trim, concat, scale/pad/crop to the profile, images-to-video, silent-gap audio, encoder selection, export presets, progress, cancel, never overwrite without asking, output verification via FFprobe |
+| 5 | Text & transitions | Text overlays (Qt-rendered PNG for full Unicode shaping), position/timing/style, simple animations, logo/watermark overlays, `xfade` transitions, fades; Properties panel; overlay track |
+| 6 | Audio | Audio tracks (background music, voice-over), per-clip volume, fades, ducking, loudness normalization (EBU R128) |
+| 7 | Performance | Proxy generation for heavy footage, low-res preview renders, cache size limits, render queue |
+| 8 | Templates & brand profiles | Reusable brand profiles (logo, colours, fonts, intro/outro), project templates, template gallery, import/export |
+| 9 | Integration framework | Provider interface, adapters (OpenAI, Gemini, Anthropic, OpenAI-compatible, a speech-to-text service), keyring credential storage, test-connection, per-task provider selection, consent dialog, usage limits, offline/failed-provider handling |
+| 10 | Local analysis | OpenCV scene detection, blur/brightness/shake scoring, best-frame selection, silence detection — all local |
+| 11 | AI-assisted workflows | AI proposals as recipe diffs (shot ordering, captions, scripts, titles), transcription → captions, accept/reject/revise UI, preview before export |
+| 12 | Version history | Project snapshots, compare/restore, revision requests |
+| 13 | Packaging | PyInstaller build, FFmpeg bundling decision (licence review), installer, first-run setup |
+| 14 | Extensions | Extension/plugin mechanism for new workflows, templates and providers |
 
 Phases may be split further when a phase proves too large; scope changes are recorded
 in this file and in `CHANGELOG.md`. The user may redefine a phase's scope; the roadmap is
 then re-numbered to match (done at Phase 2, which combined minimal projects with media
-import).
+import, and at Phase 3, which combined preview/trimming with the timeline and undo/redo;
+output profiles moved to Phase 4 together with rendering, where they are first needed).
 
-## 7. Phase 3 proposal (awaiting user instructions and approval)
+## 7. Phase 4 proposal (awaiting user instructions and approval)
 
-Suggested scope — Preview & trimming:
+Suggested scope — Render engine v1 & output profiles (the first real exported video):
 
-1. Preview panel replacing the placeholder: Qt Multimedia player for the selected media
-   item (video/audio playback, still-image display), play/pause, scrubbing, frame step,
-   current time / duration, volume.
-2. In/out points on a source item → a *clip* (source range) stored in the project;
-   still images get a default duration.
-3. Project output profiles (9:16 1080×1920, 1:1, 16:9, 4:5, custom) and a Project Settings
-   dialog (name, output profile, export folder).
-4. Tests for clip model, range validation, player controller logic; manual checks for
-   playback on this hardware (4K/HEVC footage may need proxies, planned for Phase 8).
+1. **Output profiles** stored in the project: 9:16 1080×1920 (reels/shorts), 1:1 1080×1080,
+   4:5 1080×1350, 16:9 1920×1080, custom; frame rate (default 30). **Project Settings**
+   dialog (name, profile, fit mode for mismatched footage: fit with bars / fill by
+   cropping, export folder). Timeline preview shows the chosen frame shape.
+2. **Render compiler** (pure `core`/`media` code, unit-tested): timeline → one FFmpeg
+   command. Per clip: trim, scale/pad or crop to the profile, constant frame rate,
+   rotation handled; images → still video of the clip duration; clips without sound get
+   silence so audio stays in sync; concat.
+3. **Export dialog**: file name/location (default `<project>/exports`), quality preset
+   (e.g. Draft/Standard/High → x264 `veryfast`/`faster` + CRF), encoder (libx264, or a
+   detected hardware encoder), never overwrites without asking, disk-space check.
+4. **Render job**: background, progress from `-progress pipe:1`, cancel (partial file
+   removed), result verified with FFprobe (duration, size, streams), "Open folder".
+5. Tests: compiler unit tests; integration tests that render tiny projects (video +
+   image + rotated clip, different profiles) and verify the output with FFprobe.

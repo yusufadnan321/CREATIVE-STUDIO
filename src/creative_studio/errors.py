@@ -59,3 +59,9 @@ class OperationCancelled(CreativeStudioError):
     """A long-running operation was cancelled by the user or by shutdown."""
 
     default_user_message = "The operation was cancelled."
+
+
+class EditError(CreativeStudioError):
+    """A timeline edit is not possible (e.g. no project, unsupported media)."""
+
+    default_user_message = "This edit is not possible."

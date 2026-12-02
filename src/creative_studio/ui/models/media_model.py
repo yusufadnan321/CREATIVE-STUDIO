@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPersistentModelIndex, QSize, Qt
+from PySide6.QtCore import QAbstractTableModel, QMimeData, QModelIndex, QPersistentModelIndex, QSize, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QStyle
 
@@ -18,6 +18,7 @@ from creative_studio.core.media import MediaItem, MediaStatus, MediaType
 from creative_studio.ui.formatting import describe_item, format_duration, format_fps, format_size, status_text
 
 ID_ROLE = Qt.ItemDataRole.UserRole + 1
+MEDIA_MIME = "application/x-creative-studio-media-ids"   # newline-separated media ids
 THUMB_SIZE = QSize(160, 90)
 
 COLUMNS = ("Name", "Status", "Type", "Duration", "Resolution", "Frame rate", "Size", "Category")
@@ -61,7 +62,23 @@ class MediaTableModel(QAbstractTableModel):
         return None
 
     def flags(self, index: _Index) -> Qt.ItemFlag:
-        return Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable if index.isValid() else Qt.ItemFlag.NoItemFlags
+        if not index.isValid():
+            return Qt.ItemFlag.NoItemFlags
+        return Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsDragEnabled
+
+    # Dragging items onto the timeline carries their ids (never file paths).
+    def mimeTypes(self) -> list[str]:  # noqa: N802
+        return [MEDIA_MIME]
+
+    def mimeData(self, indexes) -> QMimeData:  # noqa: N802
+        rows = sorted({i.row() for i in indexes if i.isValid()})
+        ids = [self._items[r].id for r in rows if 0 <= r < len(self._items)]
+        mime = QMimeData()
+        mime.setData(MEDIA_MIME, "\n".join(ids).encode("ascii"))
+        return mime
+
+    def supportedDragActions(self) -> Qt.DropAction:  # noqa: N802
+        return Qt.DropAction.CopyAction
 
     def data(self, index: _Index, role: int = Qt.ItemDataRole.DisplayRole):
         item = self.item_at(index.row()) if index.isValid() else None

@@ -5,7 +5,7 @@ from __future__ import annotations
 from creative_studio.core.media import MediaItem, MediaStatus
 from creative_studio.storage.disk_space import format_size
 
-__all__ = ["format_duration", "format_fps", "format_size", "status_text", "describe_item"]
+__all__ = ["format_duration", "format_timecode", "format_fps", "format_size", "status_text", "describe_item"]
 
 
 def format_duration(seconds: float | None) -> str:
@@ -19,6 +19,19 @@ def format_duration(seconds: float | None) -> str:
     if total == 0 and seconds > 0:
         return f"{seconds:.1f}s"
     return f"{minutes}:{secs:02d}"
+
+
+def format_timecode(seconds: float | None) -> str:
+    """Precise position/length for editing: ``m:ss.cc`` or ``h:mm:ss.cc``."""
+    if seconds is None:
+        return ""
+    centis = int(round(max(0.0, seconds) * 100))
+    total, cc = divmod(centis, 100)
+    hours, rest = divmod(total, 3600)
+    minutes, secs = divmod(rest, 60)
+    if hours:
+        return f"{hours}:{minutes:02d}:{secs:02d}.{cc:02d}"
+    return f"{minutes}:{secs:02d}.{cc:02d}"
 
 
 def format_fps(fps: float | None) -> str:

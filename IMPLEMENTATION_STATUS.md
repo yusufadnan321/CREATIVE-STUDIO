@@ -4,8 +4,8 @@ _Last updated: 2026-12-02_
 
 ## Current phase
 
-**Phase 2 — Media import & management: complete.** Awaiting instructions/approval for
-Phase 3 (proposal: Preview & trimming — see `PROJECT_PLAN.md` §7).
+**Phase 3 — Preview, trimming & timeline: complete.** Awaiting instructions/approval for
+Phase 4 (proposal: Render engine v1 & output profiles — see `PROJECT_PLAN.md` §7).
 
 ## Completed
 
@@ -19,39 +19,55 @@ background `JobManager`, `EnvironmentService`, settings dialog, main window with
 FFmpeg status.
 
 ### Phase 2 — Media import & management
+Minimal projects (new/open/recent/save/close, `project.json` + `.bak`), import of
+files/folders/drag-drop, FFprobe inspection, thumbnails in the project cache, grid/list
+library with search/filter/sort and categories, remove references, missing/changed
+detection with automatic relocation, relink and find-missing, cache cleanup, low-disk
+warnings.
+
+### Phase 3 — Preview, trimming & timeline
 | Feature | Module | Tested |
 |---|---|---|
-| Media reference model (type, info, absolute + relative path, fingerprint, category, thumbnail) | `core/media.py` | ✅ unit |
-| Project model, `project.json` with format marker + schema version, migration hook, clear errors for damaged/newer files | `core/project.py` | ✅ unit |
-| Search / type / category / problems filters; sort by name, date, size, duration, type, resolution | `core/media_query.py` | ✅ unit |
-| FFprobe inspection: video/image/audio classification, MP3 cover art ignored, rotation-aware display size, NTSC fps, N/A handling | `media/probe.py` | ✅ unit + ✅ integration (10 real formats) |
-| Fingerprint (size + SHA-1 of first/last 1 MiB) | `media/fingerprint.py` | ✅ unit |
-| Thumbnails: video frame at 10 % (≤3 s), images scaled, audio waveform; atomic write; retry at 0 s | `media/thumbnails.py` | ✅ unit + ✅ integration |
-| Disk-space check and size formatting | `storage/disk_space.py` | ✅ unit |
-| Projects: create (name validation incl. Windows reserved names), open (folder or file), save (atomic, `.bak` copy), close, dirty tracking | `services/project_service.py` | ✅ unit |
-| Media library service: import files/folders (recursive), duplicate detection, per-file failure reports, cancel with partial result, project-switch guard; remove references; categories; status check (OK / missing / changed) with automatic relocation via relative path; relink one file (with confirmation when content differs); find missing in a folder (matches renamed files by fingerprint); cache usage and cleanup | `services/media_library.py` | ✅ unit + ✅ integration |
-| Recent projects; low-disk threshold setting | `app/context.py`, `storage/settings.py` | ✅ unit / UI |
-| Media Library panel: no-project / empty / grid / list pages; thumbnails with MISSING/CHANGED badges; detail columns (name, status, type, duration, resolution, fps, size, category); search, filters, sort, header-click sort; multi-select; context menu (category, relink, re-check, show in Explorer, copy path, remove); Delete key; drag & drop import; Find Missing…; footer totals | `ui/panels/media_library_panel.py`, `ui/models/media_model.py`, `ui/formatting.py` | ✅ UI |
-| Main window: File → New/Open/Open Recent/Save/Close/Import; Tools → Re-check Media, Clean Project Cache; title with `*` for unsaved; unsaved-changes prompt (also on exit); job progress + Cancel in status bar; low-disk indicator | `ui/main_window.py`, `ui/widgets/job_progress.py`, `ui/dialogs/new_project_dialog.py` | ✅ UI |
+| Timeline model: ordered clips (media id + source range), derived positions, lookup by time, range clamping (min 0.1 s, inside the file), image durations (default 3 s), validation | `core/timeline.py` | ✅ unit |
+| Undo/redo: `AddClips`, `RemoveClips`, `MoveClip`, `SetClipRange` commands; `UndoStack` (linear, limit 200, failed commands not recorded) | `core/commands.py` | ✅ unit |
+| Project format v2: timeline saved in `project.json`; v1 projects migrated automatically; clips pointing to unknown media rejected as damaged | `core/project.py` | ✅ unit |
+| Timeline service: add whole media / add a range / insert at index, move, remove, trim, undo/redo with descriptive names, dirty flag, history reset on project switch, purge clips of removed media | `services/timeline_service.py` | ✅ unit |
+| Preview decoding: `ffmpeg` streams frames scaled to the preview size (raw RGB pipe, bounded queue); single-frame grabs for pause/scrub/images; sound via `ffplay -nodisp`; all processes killed on stop | `media/preview.py` | ✅ unit (arguments) + ✅ integration (real decoding, stop/kill, rotated clip, images, ffplay start/stop) |
+| Playback engine: play/pause/seek/frame-step, wall-clock timing with frame dropping, seamless cuts (next clip's decoder started 1 s early), audio restarted per clip, latest-request-wins still grabber with cache, missing media handled, end of playback | `services/playback.py`, `services/playlist.py`, `services/still_grabber.py` | ✅ unit (fake clock/backend) + ✅ integration (real two-clip timeline played across the cut) |
+| Preview panel: Source/Timeline modes, transport (start/prev frame/play/next frame/end), scrub bar with In/Out band and cut markers, time display, volume/mute, preview size 360/540/720p (saved), In/Out buttons and fields, Play In→Out, image duration, Add to Timeline, edit an existing clip (Update Clip / Add as New Clip), clear messages (no project, no FFmpeg, missing media, audio-only) | `ui/panels/preview_panel.py`, `ui/widgets/video_view.py`, `ui/widgets/scrub_bar.py`, `ui/widgets/transport_bar.py`, `ui/widgets/trim_controls.py` | ✅ UI |
+| Timeline panel: clips drawn to scale with thumbnails/names/durations, ruler, playhead (follows playback, click/drag to seek), selection (Ctrl+click), drag to reorder, drop from library at a position, double-click/Enter to edit, Delete to remove, Move ◀/▶ buttons (Alt+←/→), context menu, zoom + Fit, totals | `ui/panels/timeline_panel.py`, `ui/widgets/timeline_view.py` | ✅ UI |
+| Main window: Edit menu (Undo/Redo with action names, Add Selected Media to Timeline Ctrl+T, Play/Pause), library → preview selection, library drag source, removing library items used on the timeline asks and removes their clips | `ui/main_window.py`, `ui/panels/media_library_panel.py`, `ui/models/media_model.py` | ✅ UI |
+| Settings: `preview_height` (360/540/720), `preview_volume` | `storage/settings.py` | ✅ unit |
 
 ### Test results (executed 2026-12-02)
-`.venv\Scripts\python -m pytest` → **200 passed in ~13 s**
-(unit 148, UI 31, integration 21 — the integration tests generated real MP4, MOV, MKV,
-AVI, JPG, PNG, WEBP, MP3, WAV and a rotated phone-style MP4 with FFmpeg 9.1 and
-probed, thumbnailed and imported them; originals verified byte-identical afterwards).
+`.venv\Scripts\python -m pytest` → **280 passed in ~22 s**
+(unit 204, UI 43, integration 33). `python -m creative_studio --smoke-test` → exit code 0.
 
-Issues found and fixed during testing:
-- "Find missing" reported relinked items under their *new* filename; now reports the
-  original name (real bug).
-- Two test assertions checked the technical message instead of the user message (test bugs).
-- At the start of this phase, one Phase 1 run took 63 s with 1 failure (launch test hit
-  its 60 s timeout); immediately re-run: 80/80 passed in 5 s. Most likely a cold start
-  after reboot (Defender scanning Qt DLLs). Timeout raised to 180 s.
+Real-environment checks (actual app, real FFmpeg 9.1, scripted, screenshots reviewed):
+- 1080p 30 fps H.264 source previewed **in the app at 29 fps (540p and 720p preview
+  sizes)**, app process ~24 % of one core including painting; decoding runs in the
+  separate `ffmpeg` process. (Engine alone, without painting: ~29 fps at 360/540/720p,
+  ~1–2 % of a core.)
+- Paused seek in 1080p footage: ~0.3 s to show the exact frame.
+- A three-clip timeline (trimmed 1080p clip, photo, portrait phone clip) played across
+  both cuts; one decoder process while playing, none after pause; portrait clip shown
+  upright (304×540 at 540p).
+- Trim → Add → reorder → undo → save → close → reopen restored the exact clip order and
+  ranges; no `ffmpeg`/`ffplay` processes left after exit; original files unchanged.
+- `ffplay` audio: process start/stop verified at volume 0. **Audible sound and A/V sync
+  were not judged by ear** (automated session) — see manual check 3.4.
 
-Real-environment checks:
-- Demo project created and a folder of real media imported through the actual UI code
-  path; a moved file was flagged MISSING; screenshots of grid and list views reviewed.
-  The list's Status column was cut off at the default width → moved next to Name.
+Issues found and fixed during this phase:
+- Phase 0/1 docs claimed `PySide6-Essentials` contains QtMultimedia; it does not. The
+  preview was built on FFmpeg instead (no new dependency) and the docs corrected.
+- `ffplay` writes a status line continuously; an unread stderr pipe could fill up and
+  stall audio → stderr discarded, `-nostats` added. Same protection for the frame stream.
+- Single-frame decode retry could loop many times near the end of a file → bounded to
+  one retry.
+- Timeline clip labels were hard to read over thumbnails → dark backing added.
+- Scrub-bar key handling was unreachable (the panel's shortcuts take precedence) → removed.
+- Three new test assertions were too loose or had wrong expectations (an `or` that could
+  never fail, frame-timing tolerance, cache count) → corrected; no product bug behind them.
 
 ## In progress
 
@@ -59,25 +75,35 @@ Nothing.
 
 ## Not yet implemented (intentionally)
 
-Preview/playback, trimming, timeline, rendering, text, audio mixing, templates, AI,
-output profiles and a Project Settings dialog (moved to Phase 3).
+Rendering/export, output profiles (9:16 etc.) and Project Settings (Phase 4); text,
+transitions, Properties panel (Phase 5); audio tracks and mixing (Phase 6); proxies
+(Phase 7); templates, AI and the later phases.
 
 ## Known limitations
 
-- **Media format support** depends on the installed FFmpeg. HEIC/HEIF photos are not in the
-  import filter (FFmpeg reads them as multi-tile streams; not verified). Unrecognised files
-  are reported individually as "not a supported or readable media file".
-- The library view is rebuilt after each imported file; with many hundreds of items the
-  scroll position may jump during a large import.
-- Thumbnail generation is sequential (one FFmpeg process at a time) to keep the 4-core CPU
-  responsive; ~0.1–0.5 s per file.
-- Missing-file detection runs when a project is opened or on **Tools → Re-check Media
-  Files**, not continuously.
-- Categories: one category per item; no tags, no category rename yet (delete + reassign).
-- The same project opened in two app windows at once is not detected.
-- Undo/redo for library actions is not available yet (planned with the timeline, Phase 4).
-- Window size/layout is not remembered between sessions.
+- **Preview sound** comes from a separate `ffplay` process per clip: it starts ~0.2–0.3 s
+  after Play and at each cut, and volume changes restart it. Preview only — the export
+  pipeline (Phase 4) does not depend on it. No `ffplay` → silent preview with a tooltip.
+- **Preview is not frame-exact during playback** (frames are shown when due, late frames
+  are skipped). Paused frames and frame-stepping are exact.
+- Very heavy footage (4K, HEVC, high bit rate) may preview with dropped frames on the
+  reference PC; use a lower preview size. Proxies are planned (Phase 7).
+- The timeline has a **single video track**; audio files can be previewed but not placed
+  (audio tracks: Phase 6). No gaps, overlaps, transitions or split/razor tool yet.
+- Trimming is done in the preview (In/Out); clip edges cannot be dragged on the timeline yet.
+- Undo/redo covers **timeline edits only**, for the current session; library actions
+  (import, remove, categories, relink) are not undoable. Removing library media that the
+  timeline uses removes those clips without undo (the user is warned first).
+- Images are shown letterboxed in the preview; how they fill the output frame is decided
+  by the output profile in Phase 4.
+- HEIC/HEIF photos are not supported; the same project opened in two windows is not
+  detected; window layout is not remembered (unchanged from Phase 2).
+- Code size: `ui/panels/preview_panel.py` (~590 lines) and `ui/panels/media_library_panel.py`
+  (~540, Phase 2) are above the ~400-line guideline. Layout was already moved into
+  `TransportBar`/`TrimControls` and the playback engine split into three modules; further
+  splitting (e.g. a separate trim-state class) is a candidate when these panels next grow.
 
 ## Next recommended tasks
 
-Phase 3 — Preview & trimming (`PROJECT_PLAN.md` §7), after user instructions/approval.
+Phase 4 — Render engine v1 & output profiles (`PROJECT_PLAN.md` §7), after user
+instructions/approval.

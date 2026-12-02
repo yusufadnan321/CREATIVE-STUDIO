@@ -27,6 +27,7 @@ log = logging.getLogger(__name__)
 SETTINGS_SCHEMA_VERSION = 1
 VALID_LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
 MAX_RECENT_PROJECTS = 10
+PREVIEW_HEIGHTS = (360, 540, 720)   # preview decode sizes offered in the UI
 
 
 @dataclass
@@ -41,6 +42,8 @@ class AppSettings:
     cache_dir: str | None = None     # None = default cache location
     recent_projects: list[str] = field(default_factory=list)
     low_disk_space_gb: float = 2.0   # warn when the project drive has less free space
+    preview_height: int = 540        # preview decode height; lower = lighter on the CPU
+    preview_volume: int = 80         # 0–100
 
     def validate(self) -> list[str]:
         """Reset invalid fields to defaults; return the names of fields that were reset."""
@@ -66,6 +69,13 @@ class AppSettings:
         if isinstance(gb, bool) or not isinstance(gb, (int, float)) or not 0 <= gb <= 10_000:
             self.low_disk_space_gb = defaults.low_disk_space_gb
             reset.append("low_disk_space_gb")
+        if self.preview_height not in PREVIEW_HEIGHTS or isinstance(self.preview_height, bool):
+            self.preview_height = defaults.preview_height
+            reset.append("preview_height")
+        volume = self.preview_volume
+        if isinstance(volume, bool) or not isinstance(volume, int) or not 0 <= volume <= 100:
+            self.preview_volume = defaults.preview_volume
+            reset.append("preview_volume")
         self.schema_version = SETTINGS_SCHEMA_VERSION
         return reset
 

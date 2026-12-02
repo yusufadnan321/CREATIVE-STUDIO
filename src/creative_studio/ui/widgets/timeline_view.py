@@ -1,0 +1,412 @@
+"""Timeline track widget: clips drawn to scale, with a ruler and playhead.
+
+Interaction:
+* click a clip to select it (Ctrl+click adds/removes), click the ruler or empty space
+  to move the playhead; drag on the ruler to scrub;
+* drag a clip left/right to reorder it;
+* drop media from the library to insert it at the drop position;
+* double-click a clip to edit its In/Out in the preview; Delete removes the selection.
+
+The widget only *requests* edits through signals; the panel applies them via
+``TimelineService`` so they are undoable.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import (
+    QColor,
+    QContextMenuEvent,
+    QDragEnterEvent,
+    QDragMoveEvent,
+    QDropEvent,
+    QFont,
+    QKeyEvent,
+    QMouseEvent,
+    QPainter,
+    QPaintEvent,
+    QPen,
+    QPixmap,
+)
+from PySide6.QtWidgets import QApplication, QMenu, QSizePolicy, QWidget
+
+from creative_studio.core.media import MediaType
+from creative_studio.ui.formatting import format_timecode
+from creative_studio.ui.models.media_model import MEDIA_MIME
+
+RULER_HEIGHT = 22
+TRACK_TOP = 28
+TRACK_HEIGHT = 66
+LEFT_PAD = 10
+END_ROOM = 160            # empty space after the last clip (drop target)
+MIN_PPS, MAX_PPS = 2.0, 400.0
+DEFAULT_PPS = 40.0
+
+_COLORS = {
+    MediaType.VIDEO: QColor("#2f5f8f"),
+    MediaType.IMAGE: QColor("#3f7a46"),
+    MediaType.AUDIO: QColor("#6a4f8a"),
+}
+_MISSING = QColor("#8a2f2f")
+_TICK_STEPS = (0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600)
+
+
+@dataclass(frozen=True)
+class ClipView:
+    """What the widget needs to draw one clip."""
+
+    clip_id: str
+    name: str
+    media_type: MediaType
+    duration: float
+    start: float              # position on the timeline
+    source_in: float
+    missing: bool = False
+    thumbnail: Path | None = None
+
+
+def parse_media_ids(data: bytes) -> list[str]:
+    return [line for line in data.decode("ascii", "ignore").splitlines() if line.strip()]
+
+
+class TimelineView(QWidget):
+    selection_changed = Signal()
+    seek_requested = Signal(float)
+    move_requested = Signal(str, int)              # clip id, final index
+    remove_requested = Signal(list)                # clip ids
+    edit_requested = Signal(str)                   # clip id
+    media_dropped = Signal(list, int)              # media ids, insert index
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("timelineView")
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setAcceptDrops(True)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setFixedHeight(TRACK_TOP + TRACK_HEIGHT + 12)
+        self._clips: list[ClipView] = []
+        self._selected: list[str] = []
+        self._playhead = 0.0
+        self._pps = DEFAULT_PPS
+        self._press: tuple[str, QPointF] | None = None    # (clip id | "ruler", press position)
+        self._drag_clip: str | None = None
+        self._drop_index: int | None = None
+        self._thumbs: dict[str, QPixmap] = {}
+        self.menu_builder: Callable[[QMenu, list[str]], None] | None = None
+
+    # ================================================================ state
+    def set_clips(self, clips: list[ClipView]) -> None:
+        self._clips = list(clips)
+        ids = {c.clip_id for c in clips}
+        selected = [c for c in self._selected if c in ids]
+        changed = selected != self._selected
+        self._selected = selected
+        self._update_width()
+        self.update()
+        if changed:
+            self.selection_changed.emit()
+
+    def clips(self) -> list[ClipView]:
+        return list(self._clips)
+
+    @property
+    def duration(self) -> float:
+        return self._clips[-1].start + self._clips[-1].duration if self._clips else 0.0
+
+    def selected_ids(self) -> list[str]:
+        return list(self._selected)
+
+    def select(self, clip_ids: list[str]) -> None:
+        ids = {c.clip_id for c in self._clips}
+        selected = [c for c in clip_ids if c in ids]
+        if selected != self._selected:
+            self._selected = selected
+            self.update()
+            self.selection_changed.emit()
+
+    def set_playhead(self, seconds: float) -> None:
+        if abs(seconds - self._playhead) > 1e-4:
+            old_x = self.x_for(self._playhead)
+            self._playhead = seconds
+            new_x = self.x_for(seconds)
+            self.update(QRect(int(min(old_x, new_x)) - 8, 0, int(abs(new_x - old_x)) + 16, self.height()))
+
+    @property
+    def playhead(self) -> float:
+        return self._playhead
+
+    @property
+    def pixels_per_second(self) -> float:
+        return self._pps
+
+    def set_pixels_per_second(self, pps: float) -> None:
+        pps = min(max(pps, MIN_PPS), MAX_PPS)
+        if abs(pps - self._pps) > 1e-6:
+            self._pps = pps
+            self._update_width()
+            self.update()
+
+    def fit_width(self, available: int) -> None:
+        if self.duration > 0:
+            self.set_pixels_per_second((available - LEFT_PAD - END_ROOM / 2) / self.duration)
+
+    def _update_width(self) -> None:
+        width = int(LEFT_PAD + self.duration * self._pps + END_ROOM)
+        self.setMinimumWidth(width)
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(int(LEFT_PAD + self.duration * self._pps + END_ROOM), TRACK_TOP + TRACK_HEIGHT + 12)
+
+    # ============================================================= geometry
+    def x_for(self, seconds: float) -> float:
+        return LEFT_PAD + seconds * self._pps
+
+    def time_at(self, x: float) -> float:
+        return min(max((x - LEFT_PAD) / self._pps, 0.0), self.duration)
+
+    def clip_rect(self, clip: ClipView) -> QRectF:
+        return QRectF(self.x_for(clip.start), TRACK_TOP, max(1.0, clip.duration * self._pps), TRACK_HEIGHT)
+
+    def clip_at(self, pos: QPointF) -> ClipView | None:
+        if not TRACK_TOP <= pos.y() <= TRACK_TOP + TRACK_HEIGHT:
+            return None
+        return next((c for c in self._clips if self.clip_rect(c).contains(pos)), None)
+
+    def insert_index_at(self, x: float) -> int:
+        """Gap index (0…n) nearest to x: before the first clip whose middle is right of x."""
+        for index, clip in enumerate(self._clips):
+            if x < self.x_for(clip.start + clip.duration / 2):
+                return index
+        return len(self._clips)
+
+    def index_of(self, clip_id: str) -> int:
+        return next(i for i, c in enumerate(self._clips) if c.clip_id == clip_id)
+
+    # ================================================================ mouse
+    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        self.setFocus()
+        if event.button() != Qt.MouseButton.LeftButton:
+            if event.button() == Qt.MouseButton.RightButton:
+                clip = self.clip_at(event.position())
+                if clip is not None and clip.clip_id not in self._selected:
+                    self.select([clip.clip_id])
+            return
+        pos = event.position()
+        clip = self.clip_at(pos)
+        if clip is None:
+            self._press = ("ruler", pos)
+            if pos.y() > RULER_HEIGHT and not event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+                self.select([])
+            self.seek_requested.emit(self.time_at(pos.x()))
+            return
+        if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            ids = [c for c in self._selected if c != clip.clip_id] if clip.clip_id in self._selected \
+                else [*self._selected, clip.clip_id]
+            self.select(ids)
+        elif clip.clip_id not in self._selected or len(self._selected) > 1:
+            self.select([clip.clip_id])
+        self._press = (clip.clip_id, pos)
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if self._press is None:
+            return
+        target, start = self._press
+        pos = event.position()
+        if target == "ruler":
+            self.seek_requested.emit(self.time_at(pos.x()))
+            return
+        if self._drag_clip is None and (pos - start).manhattanLength() >= QApplication.startDragDistance():
+            self._drag_clip = target
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+        if self._drag_clip is not None:
+            self._drop_index = self.insert_index_at(pos.x())
+            self.update()
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if event.button() != Qt.MouseButton.LeftButton:
+            return
+        press, self._press = self._press, None
+        dragged, self._drag_clip = self._drag_clip, None
+        drop, self._drop_index = self._drop_index, None
+        self.unsetCursor()
+        self.update()
+        if dragged is not None and drop is not None:
+            self.request_move_to_gap(dragged, drop)
+        elif press is not None and press[0] != "ruler":
+            clip = next((c for c in self._clips if c.clip_id == press[0]), None)
+            if clip is not None:
+                # A plain click on a clip moves the playhead to where it was clicked.
+                self.seek_requested.emit(self.time_at(event.position().x()))
+
+    def request_move_to_gap(self, clip_id: str, gap: int) -> None:
+        """Move ``clip_id`` into gap ``gap`` (0…n, before clip ``gap``)."""
+        from_index = self.index_of(clip_id)
+        to_index = gap if gap <= from_index else gap - 1
+        if to_index != from_index:
+            self.move_requested.emit(clip_id, to_index)
+
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        clip = self.clip_at(event.position())
+        if clip is not None and event.button() == Qt.MouseButton.LeftButton:
+            self._press = None
+            self.edit_requested.emit(clip.clip_id)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
+        if event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace) and self._selected:
+            self.remove_requested.emit(list(self._selected))
+        elif event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and len(self._selected) == 1:
+            self.edit_requested.emit(self._selected[0])
+        elif event.key() in (Qt.Key.Key_Left, Qt.Key.Key_Right) and self._clips and \
+                not event.modifiers() & Qt.KeyboardModifier.AltModifier:
+            delta = -1 if event.key() == Qt.Key.Key_Left else 1
+            current = self.index_of(self._selected[-1]) if self._selected else (-1 if delta > 0 else len(self._clips))
+            index = min(max(current + delta, 0), len(self._clips) - 1)
+            self.select([self._clips[index].clip_id])
+            self.seek_requested.emit(self._clips[index].start)
+        else:
+            super().keyPressEvent(event)
+
+    def contextMenuEvent(self, event: QContextMenuEvent) -> None:  # noqa: N802
+        if self.menu_builder is None:
+            return
+        menu = QMenu(self)
+        self.menu_builder(menu, list(self._selected) if self.clip_at(QPointF(event.pos())) else [])
+        if not menu.isEmpty():
+            menu.exec(event.globalPos())
+
+    # ================================================================= drop
+    def dragEnterEvent(self, event: QDragEnterEvent) -> None:  # noqa: N802
+        if event.mimeData().hasFormat(MEDIA_MIME):
+            event.acceptProposedAction()
+
+    def dragMoveEvent(self, event: QDragMoveEvent) -> None:  # noqa: N802
+        if event.mimeData().hasFormat(MEDIA_MIME):
+            self._drop_index = self.insert_index_at(event.position().x())
+            self.update()
+            event.acceptProposedAction()
+
+    def dragLeaveEvent(self, event) -> None:  # noqa: N802
+        self._drop_index = None
+        self.update()
+
+    def dropEvent(self, event: QDropEvent) -> None:  # noqa: N802
+        index = self.insert_index_at(event.position().x())
+        self._drop_index = None
+        self.update()
+        ids = parse_media_ids(bytes(event.mimeData().data(MEDIA_MIME)))
+        if ids:
+            event.acceptProposedAction()
+            self.media_dropped.emit(ids, index)
+
+    # ================================================================ paint
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
+        painter = QPainter(self)
+        palette = self.palette()
+        painter.fillRect(self.rect(), palette.base())
+        self._paint_ruler(painter, event.rect())
+        painter.fillRect(QRectF(0, TRACK_TOP - 2, self.width(), TRACK_HEIGHT + 4), palette.alternateBase())
+        if not self._clips:
+            painter.setPen(palette.placeholderText().color())
+            painter.drawText(QRectF(LEFT_PAD, TRACK_TOP, max(self.width(), 600), TRACK_HEIGHT),
+                             Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                             "  Empty timeline — drag media here from the library, or use "
+                             "“Add to Timeline” in the preview.")
+        for clip in self._clips:
+            rect = self.clip_rect(clip)
+            if rect.right() >= event.rect().left() - 2 and rect.left() <= event.rect().right() + 2:
+                self._paint_clip(painter, clip, rect)
+        if self._drop_index is not None:
+            x = self.x_for(self._clips[self._drop_index].start) if self._drop_index < len(self._clips) \
+                else self.x_for(self.duration)
+            painter.setPen(QPen(QColor("#ffca28"), 3))
+            painter.drawLine(QPointF(x, TRACK_TOP - 4), QPointF(x, TRACK_TOP + TRACK_HEIGHT + 4))
+        x = self.x_for(self._playhead)
+        painter.setPen(QPen(QColor("#ff5252"), 2))
+        painter.drawLine(QPointF(x, 0), QPointF(x, self.height()))
+        if self.hasFocus():
+            painter.setPen(QPen(palette.highlight().color(), 1))
+            painter.drawRect(self.rect().adjusted(0, 0, -1, -1))
+        painter.end()
+
+    def _tick_step(self) -> float:
+        for step in _TICK_STEPS:
+            if step * self._pps >= 70:
+                return step
+        return _TICK_STEPS[-1]
+
+    def _paint_ruler(self, painter: QPainter, area: QRect) -> None:
+        palette = self.palette()
+        painter.fillRect(QRectF(0, 0, self.width(), RULER_HEIGHT), palette.window())
+        painter.setPen(palette.text().color())
+        font = QFont(painter.font())
+        font.setPointSizeF(max(7.0, font.pointSizeF() - 1))
+        painter.setFont(font)
+        step = self._tick_step()
+        first = max(0, math.floor((area.left() - LEFT_PAD) / self._pps / step))
+        last = math.ceil((area.right() - LEFT_PAD) / self._pps / step) + 1
+        for n in range(first, last + 1):
+            t = n * step
+            x = self.x_for(t)
+            painter.drawLine(QPointF(x, RULER_HEIGHT - 6), QPointF(x, RULER_HEIGHT))
+            label = format_timecode(t)
+            if step >= 1:
+                label = label.rsplit(".", 1)[0]
+            painter.drawText(QPointF(x + 3, RULER_HEIGHT - 8), label)
+        painter.drawLine(0, RULER_HEIGHT, self.width(), RULER_HEIGHT)
+
+    def _thumbnail(self, clip: ClipView) -> QPixmap | None:
+        if clip.thumbnail is None:
+            return None
+        key = str(clip.thumbnail)
+        if key not in self._thumbs:
+            pixmap = QPixmap(key)
+            self._thumbs[key] = pixmap.scaledToHeight(TRACK_HEIGHT - 4, Qt.TransformationMode.SmoothTransformation) \
+                if not pixmap.isNull() else QPixmap()
+        pixmap = self._thumbs[key]
+        return None if pixmap.isNull() else pixmap
+
+    def clear_thumbnail_cache(self) -> None:
+        self._thumbs.clear()
+        self.update()
+
+    def _paint_clip(self, painter: QPainter, clip: ClipView, rect: QRectF) -> None:
+        selected = clip.clip_id in self._selected
+        color = _MISSING if clip.missing else _COLORS[clip.media_type]
+        if clip.clip_id == self._drag_clip:
+            color = color.darker(160)
+        painter.save()
+        painter.setClipRect(rect.adjusted(-2, -2, 2, 2))
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(QColor("#ffffff") if selected else color.lighter(140), 2 if selected else 1))
+        painter.setBrush(color.lighter(125) if selected else color)
+        painter.drawRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), 3, 3)
+        thumb = self._thumbnail(clip)
+        text_left = rect.left() + 4
+        if thumb is not None and rect.width() > 50:
+            painter.setClipRect(rect.adjusted(2, 2, -2, -2))
+            painter.drawPixmap(QPointF(rect.left() + 2, rect.top() + 2), thumb)
+            text_left = rect.left() + min(thumb.width() + 6, rect.width() / 2)
+        if rect.width() > 24:
+            painter.setClipRect(rect.adjusted(2, 2, -2, -2))
+            metrics = painter.fontMetrics()
+            width = int(rect.right() - text_left - 4)
+            name = metrics.elidedText(clip.name, Qt.TextElideMode.ElideMiddle, max(width, 0))
+            detail = format_timecode(clip.duration)
+            if clip.missing:
+                detail = "MISSING · " + detail
+            detail = metrics.elidedText(detail, Qt.TextElideMode.ElideRight, max(width, 0))
+            # Dark backing keeps the text readable when it overlaps the thumbnail.
+            backing = QRectF(text_left - 2, rect.top() + 3,
+                             max(metrics.horizontalAdvance(name), metrics.horizontalAdvance(detail)) + 4, 34)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(0, 0, 0, 140))
+            painter.drawRoundedRect(backing, 2, 2)
+            painter.setPen(QColor("#ffffff"))
+            painter.drawText(QPointF(text_left, rect.top() + 16), name)
+            painter.drawText(QPointF(text_left, rect.top() + 32), detail)
+        painter.restore()
