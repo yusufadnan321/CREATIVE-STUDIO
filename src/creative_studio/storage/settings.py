@@ -40,6 +40,7 @@ class AppSettings:
     ffprobe_path: str | None = None
     cache_dir: str | None = None     # None = default cache location
     recent_projects: list[str] = field(default_factory=list)
+    low_disk_space_gb: float = 2.0   # warn when the project drive has less free space
 
     def validate(self) -> list[str]:
         """Reset invalid fields to defaults; return the names of fields that were reset."""
@@ -61,6 +62,10 @@ class AppSettings:
             self.recent_projects = []
             reset.append("recent_projects")
         self.recent_projects = self.recent_projects[:MAX_RECENT_PROJECTS]
+        gb = self.low_disk_space_gb
+        if isinstance(gb, bool) or not isinstance(gb, (int, float)) or not 0 <= gb <= 10_000:
+            self.low_disk_space_gb = defaults.low_disk_space_gb
+            reset.append("low_disk_space_gb")
         self.schema_version = SETTINGS_SCHEMA_VERSION
         return reset
 
@@ -120,3 +125,9 @@ class SettingsStore:
             return backup
         except OSError:
             return None
+
+
+def push_recent(recent: list[str], path: str) -> list[str]:
+    """Return a new recent list with ``path`` first, without duplicates (case-insensitive)."""
+    key = path.casefold()
+    return [path, *[p for p in recent if p.casefold() != key]][:MAX_RECENT_PROJECTS]

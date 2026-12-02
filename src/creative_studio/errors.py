@@ -43,6 +43,18 @@ class ExternalToolError(CreativeStudioError):
     default_user_message = "A required external tool is missing or failed."
 
 
+class ProjectError(CreativeStudioError):
+    """A project could not be created, opened or saved."""
+
+    default_user_message = "The project could not be opened or saved."
+
+
+class MediaError(CreativeStudioError):
+    """A media file could not be imported, inspected or processed."""
+
+    default_user_message = "The media file could not be processed."
+
+
 class OperationCancelled(CreativeStudioError):
     """A long-running operation was cancelled by the user or by shutdown."""
 

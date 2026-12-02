@@ -9,14 +9,25 @@ from __future__ import annotations
 import copy
 import logging
 from dataclasses import dataclass
+from pathlib import Path
 
-from creative_studio.media.ffmpeg_locator import FFmpegLocator
+from creative_studio.media.ffmpeg_locator import FFmpegInfo, FFmpegLocator
 from creative_studio.services.environment import EnvironmentService
 from creative_studio.services.jobs import JobManager
+from creative_studio.services.media_library import MediaLibraryService
+from creative_studio.services.project_service import ProjectService
 from creative_studio.storage.paths import AppPaths
-from creative_studio.storage.settings import AppSettings, SettingsStore
+from creative_studio.storage.settings import AppSettings, SettingsStore, push_recent
 
 log = logging.getLogger(__name__)
+
+
+def tools_from(environment: EnvironmentService):
+    """FFmpeg/FFprobe paths for media operations, or None while FFmpeg is unavailable."""
+    def tools() -> FFmpegInfo | None:
+        status = environment.status
+        return status.ffmpeg if status.available else None
+    return tools
 
 
 @dataclass
@@ -27,13 +38,17 @@ class AppContext:
     jobs: JobManager
     locator: FFmpegLocator
     environment: EnvironmentService
+    projects: ProjectService
+    media: MediaLibraryService
 
     @classmethod
     def create(cls, base_paths: AppPaths, settings_store: SettingsStore, settings: AppSettings) -> AppContext:
         jobs = JobManager()
         locator = FFmpegLocator()
-        return cls(base_paths, settings_store, settings, jobs, locator,
-                   EnvironmentService(jobs, locator=locator))
+        environment = EnvironmentService(jobs, locator=locator)
+        projects = ProjectService()
+        media = MediaLibraryService(projects, jobs, tools_from(environment))
+        return cls(base_paths, settings_store, settings, jobs, locator, environment, projects, media)
 
     @property
     def paths(self) -> AppPaths:
@@ -54,6 +69,22 @@ class AppContext:
             new.ffmpeg_path, new.ffprobe_path, new.cache_dir
         ):
             self.check_environment()
+
+    # ------------------------------------------------------- recent projects
+    def remember_project(self, folder: Path) -> None:
+        self._save_recent(push_recent(self.settings.recent_projects, str(folder)))
+
+    def forget_project(self, folder: str) -> None:
+        self._save_recent([p for p in self.settings.recent_projects if p.casefold() != folder.casefold()])
+
+    def _save_recent(self, recent: list[str]) -> None:
+        new = copy.deepcopy(self.settings)
+        new.recent_projects = recent
+        try:
+            self.settings_store.save(new)
+        except Exception:  # recent list is a convenience; never block opening a project
+            log.exception("Could not save recent projects")
+        self.settings = new
 
     def shutdown(self) -> None:
         self.jobs.shutdown(wait=True)

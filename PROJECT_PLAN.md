@@ -159,10 +159,16 @@ User data lives **outside** the source tree:
 
 ```
 MyProject\
-├── project.json        # recipe, media references, settings, export presets — no secrets
-├── history\            # saved versions (later phase)
-└── exports\            # default export location (overridable)
+├── project.json        # media references, categories (later: recipe, export presets) — no secrets
+├── project.json.bak    # previous save
+├── cache\              # generated data only (thumbnails; later proxies) — safe to clean
+├── exports\            # default export location (later phases)
+└── history\            # saved versions (later phase)
 ```
+
+Media files are referenced, never copied into the project. Each reference stores the
+absolute path, a project-relative path (when on the same drive) and a fingerprint, so
+moved files can be found again.
 
 ## 6. Roadmap
 
@@ -173,47 +179,36 @@ before the next phase begins.
 |---|---|---|
 | 0 | Planning & foundation | Environment inspection, architecture, roadmap, permanent docs, package skeleton, venv + dependency files, app paths & settings, logging with secret redaction, error-handling conventions, exception hooks, minimal PySide6 entry point, pytest structure. **(complete)** |
 | 1 | Environment integration & app shell | **(complete)** FFmpeg/FFprobe locator (settings path → `tools` folder → `PATH` → registry PATH → well-known folders) with version check, hardware-encoder detection via test encode, background job framework (`JobManager`: progress, cancel), settings dialog (FFmpeg path + Test, cache directory, log level), main-window layout with clearly labelled placeholder docks and FFmpeg status in the status bar, git repository |
-| 2 | Projects | Core models (`Project`, `MediaAsset`, `OutputProfile`), JSON serialization with `schema_version`, create/open/save/save-as, recent projects, storage-directory selection, unsaved-changes prompts |
-| 3 | Media import & inspection | Import files/folders (video, image, audio), FFprobe inspection in background jobs, thumbnails/filmstrips with a bounded disk cache, media library panel, missing-media detection and relinking |
-| 4 | Preview & trimming | Preview player (Qt Multimedia), in/out points, clip creation from source ranges, frame-step, still-image durations |
-| 5 | Timeline & undo/redo | Sequence model (video track, overlay track, audio tracks), drag-reorder, command-based undo/redo, timeline panel |
-| 6 | Render engine v1 | Recipe → FFmpeg compiler: trim, concat, scale/pad/crop to output profile (9:16, 1:1, 16:9, custom), images-to-video, encoder detection with test encode, export presets, progress, cancel, output verification via FFprobe |
-| 7 | Text & transitions | Text overlays (Qt-rendered PNG for full Unicode shaping), position/timing/style, simple animations, logo/watermark overlays, `xfade` transitions, fades |
-| 8 | Audio | Background music, voice-over, per-clip volume, fades, ducking, loudness normalization (EBU R128), audio-only import |
-| 9 | Performance | Proxy generation for heavy footage, low-res preview renders, cache size limits and cleanup, render queue |
-| 10 | Templates & brand profiles | Reusable brand profiles (logo, colours, fonts, intro/outro), project templates, template gallery, import/export |
-| 11 | Integration framework | Provider interface, adapters (OpenAI, Gemini, Anthropic, OpenAI-compatible, a speech-to-text service), keyring credential storage, test-connection, per-task provider selection, consent dialog, usage limits, offline/failed-provider handling |
-| 12 | Local analysis | OpenCV scene detection, blur/brightness/shake scoring, best-frame selection, silence detection — all local |
-| 13 | AI-assisted workflows | AI proposals as recipe diffs (shot ordering, captions, scripts, titles), transcription → captions, accept/reject/revise UI, preview before export |
-| 14 | Version history | Project snapshots, compare/restore, revision requests |
-| 15 | Packaging | PyInstaller build, FFmpeg bundling decision (licence review), installer, first-run setup |
-| 16 | Extensions | Extension/plugin mechanism for new workflows, templates and providers |
+| 2 | Media import & management | **(complete)** Minimal projects (new/open/recent/save/close, unsaved-changes prompt, `project.json` with schema version + backup); import files/folders/drag-drop; FFprobe inspection; thumbnails in the project cache; grid + list library with search, type/category filters, sorting; categories; remove references; missing/changed detection, automatic relocation, relink file / find missing in folder; cache cleanup; low-disk warnings |
+| 3 | Preview & trimming | Preview player (Qt Multimedia), in/out points, clip creation from source ranges, frame-step, still-image durations; project output profiles (9:16, 1:1, 16:9, 4:5, custom) and Project Settings dialog |
+| 4 | Timeline & undo/redo | Sequence model (video track, overlay track, audio tracks), drag-reorder, command-based undo/redo, timeline panel |
+| 5 | Render engine v1 | Recipe → FFmpeg compiler: trim, concat, scale/pad/crop to output profile, images-to-video, encoder selection, export presets, progress, cancel, output verification via FFprobe |
+| 6 | Text & transitions | Text overlays (Qt-rendered PNG for full Unicode shaping), position/timing/style, simple animations, logo/watermark overlays, `xfade` transitions, fades; Properties panel |
+| 7 | Audio | Background music, voice-over, per-clip volume, fades, ducking, loudness normalization (EBU R128) |
+| 8 | Performance | Proxy generation for heavy footage, low-res preview renders, cache size limits, render queue |
+| 9 | Templates & brand profiles | Reusable brand profiles (logo, colours, fonts, intro/outro), project templates, template gallery, import/export |
+| 10 | Integration framework | Provider interface, adapters (OpenAI, Gemini, Anthropic, OpenAI-compatible, a speech-to-text service), keyring credential storage, test-connection, per-task provider selection, consent dialog, usage limits, offline/failed-provider handling |
+| 11 | Local analysis | OpenCV scene detection, blur/brightness/shake scoring, best-frame selection, silence detection — all local |
+| 12 | AI-assisted workflows | AI proposals as recipe diffs (shot ordering, captions, scripts, titles), transcription → captions, accept/reject/revise UI, preview before export |
+| 13 | Version history | Project snapshots, compare/restore, revision requests |
+| 14 | Packaging | PyInstaller build, FFmpeg bundling decision (licence review), installer, first-run setup |
+| 15 | Extensions | Extension/plugin mechanism for new workflows, templates and providers |
 
 Phases may be split further when a phase proves too large; scope changes are recorded
-in this file and in `CHANGELOG.md`.
+in this file and in `CHANGELOG.md`. The user may redefine a phase's scope; the roadmap is
+then re-numbered to match (done at Phase 2, which combined minimal projects with media
+import).
 
-## 7. Phase 2 implementation plan (awaiting approval)
+## 7. Phase 3 proposal (awaiting user instructions and approval)
 
-Goal: create, save, reopen and manage portable projects. No media import yet.
+Suggested scope — Preview & trimming:
 
-1. `core/project.py` — dataclasses `Project` (id, name, created/modified, schema_version,
-   project settings), `OutputProfile` (name, width, height, fps, aspect; presets
-   9:16 1080×1920, 1:1 1080×1080, 16:9 1920×1080, 4:5 1080×1350, custom),
-   `MediaAsset` reference model (path, relative path, fingerprint — data model only,
-   populated in Phase 3), and an empty `EditRecipe` placeholder structure.
-2. `core/serialization.py` — `to_dict`/`from_dict`, schema validation, migration hook
-   for future `schema_version`s; rejects unknown future versions with a clear message.
-3. `services/project_service.py` — new / open / save / save-as / close; project folder
-   layout (`project.json`, `exports/`, `history/` reserved); atomic writes; backup of the
-   previous `project.json` on save; dirty-state tracking; recent projects list
-   (in settings, missing entries pruned); file lock to detect the same project open twice.
-4. UI — File menu: New Project (dialog: name, location, output profile), Open, Open
-   Recent, Save, Save As, Close; window title shows project name and `*` when unsaved;
-   unsaved-changes prompt on close/new/open; Project Settings dialog (name, output
-   profile, export folder).
-5. Tests — model round-trips, migration/version handling, corrupt project file, save
-   atomicity, recent list behaviour, UI flows with pytest-qt (dialogs driven
-   programmatically).
-6. Update README, IMPLEMENTATION_STATUS, CHANGELOG, MANUAL_TESTS.
-
-Out of scope for Phase 2: importing media, thumbnails, timeline editing, rendering.
+1. Preview panel replacing the placeholder: Qt Multimedia player for the selected media
+   item (video/audio playback, still-image display), play/pause, scrubbing, frame step,
+   current time / duration, volume.
+2. In/out points on a source item → a *clip* (source range) stored in the project;
+   still images get a default duration.
+3. Project output profiles (9:16 1080×1920, 1:1, 16:9, 4:5, custom) and a Project Settings
+   dialog (name, output profile, export folder).
+4. Tests for clip model, range validation, player controller logic; manual checks for
+   playback on this hardware (4K/HEVC footage may need proxies, planned for Phase 8).

@@ -41,7 +41,8 @@ def test_placeholders_are_clearly_labelled(window):
     docks = win.findChildren(QDockWidget)
     assert {d.windowTitle() for d in docks} == {"Media Library", "Properties", "Timeline"}
     for dock in docks:
-        assert NOT_IMPLEMENTED in dock.widget().text()
+        if dock.objectName() != "mediaLibraryDock":   # the media library is real since Phase 2
+            assert NOT_IMPLEMENTED in dock.widget().text()
 
 
 def test_dock_areas(window):
@@ -71,6 +72,69 @@ def test_missing_ffmpeg_shown_without_blocking(window, qtbot):
     qtbot.waitUntil(lambda: win.ffmpeg_status.text() == "FFmpeg: not available", timeout=5000)
     assert win.statusBar().currentMessage() == "ffmpeg was not found."
     assert win.ffmpeg_status.toolTip() == "ffmpeg was not found."
+
+
+def test_project_lifecycle_updates_title_and_actions(window, tmp_path, monkeypatch):
+    from creative_studio.ui.dialogs.new_project_dialog import NewProjectDialog
+    from PySide6.QtWidgets import QDialog
+
+    win = window()
+    assert not win.save_action.isEnabled() and not win.import_action.isEnabled()
+
+    monkeypatch.setattr(NewProjectDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(NewProjectDialog, "location", lambda self: tmp_path)
+    monkeypatch.setattr(NewProjectDialog, "project_name", lambda self: "Launch Video")
+    win.new_project()
+    assert win.windowTitle().startswith("Launch Video — ")
+    assert win.save_action.isEnabled() and win.import_action.isEnabled()
+    assert win.context.settings.recent_projects == [str(tmp_path / "Launch Video")]
+
+    win.context.projects.mark_dirty()
+    assert win.windowTitle().startswith("Launch Video* — ")
+    assert win.save_project()
+    assert win.windowTitle().startswith("Launch Video — ")
+
+    win.close_project()
+    assert win.windowTitle() == f"{APP_NAME} {__version__}"
+    win.open_project(tmp_path / "Launch Video")
+    assert win.context.projects.project.name == "Launch Video"
+
+
+def test_unsaved_changes_prompt(window, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    win = window()
+    win.context.projects.create(tmp_path, "P")
+    win.context.projects.mark_dirty()
+    monkeypatch.setattr(win, "ask_save_changes", lambda name: QMessageBox.StandardButton.Cancel)
+    win.close_project()
+    assert win.context.projects.is_open                       # cancelled
+    monkeypatch.setattr(win, "ask_save_changes", lambda name: QMessageBox.StandardButton.Discard)
+    win.close_project()
+    assert not win.context.projects.is_open
+
+
+def test_open_missing_recent_project_is_forgotten(window, tmp_path, monkeypatch):
+    win = window()
+    errors = []
+    monkeypatch.setattr(win, "show_error", lambda title, text: errors.append(text))
+    win.context.remember_project(tmp_path / "gone")
+    win.open_project(tmp_path / "gone")
+    assert errors and "No project was found" in errors[0]
+    assert win.context.settings.recent_projects == []
+
+
+def test_low_disk_warning_indicator(window, tmp_path, monkeypatch):
+    from creative_studio.storage.disk_space import GB, DiskSpace
+
+    win = window()
+    win.context.projects.create(tmp_path, "P")
+    monkeypatch.setattr(win.context.media, "disk_space", lambda: DiskSpace(tmp_path, GB, 100 * GB))
+    win.update_disk_warning()
+    assert not win.disk_warning.isHidden() and "Low disk space" in win.disk_warning.text()
+    monkeypatch.setattr(win.context.media, "disk_space", lambda: DiskSpace(tmp_path, 50 * GB, 100 * GB))
+    win.update_disk_warning()
+    assert win.disk_warning.isHidden()
 
 
 def test_exit_action_closes_window(window):

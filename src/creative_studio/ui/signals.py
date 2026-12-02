@@ -11,6 +11,8 @@ from PySide6.QtCore import QObject, Signal
 
 from creative_studio.services.environment import EnvironmentService, EnvironmentStatus
 from creative_studio.services.jobs import JobManager, JobSnapshot
+from creative_studio.services.media_library import MediaLibraryService
+from creative_studio.services.project_service import ProjectService
 
 
 class JobSignals(QObject):
@@ -37,3 +39,19 @@ class EnvironmentSignals(QObject):
 
     def _on_status(self, status: EnvironmentStatus) -> None:
         self.status_changed.emit(status)
+
+
+class ProjectSignals(QObject):
+    changed = Signal()  # opened, closed, saved, or dirty flag changed
+
+    def __init__(self, projects: ProjectService, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        projects.add_listener(self.changed.emit)
+
+
+class MediaSignals(QObject):
+    changed = Signal()  # items added/removed/updated
+
+    def __init__(self, media: MediaLibraryService, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        media.add_listener(self.changed.emit)

@@ -152,6 +152,11 @@ class JobManager:
             job.update(state=JobState.CANCELLED, message="Cancelled")
             self._forget(job)
 
+    def cancel_tag(self, tag: str) -> None:
+        for job_id, job in list(self._jobs.items()):
+            if job.snapshot.tag == tag:
+                self.cancel(job_id)
+
     def cancel_all(self) -> None:
         for job_id in list(self._jobs):
             self.cancel(job_id)
@@ -182,7 +187,10 @@ class JobManager:
         try:
             result = job.fn(JobContext(job))
             if job.cancel_event.is_set():
-                raise OperationCancelled()
+                # The job returned despite a cancel request: keep any partial result
+                # (e.g. "7 of 10 files imported") but report the job as cancelled.
+                job.update(state=JobState.CANCELLED, message="Cancelled", result=result)
+                return
         except OperationCancelled:
             log.info("Job %s cancelled: %s", job.snapshot.id, job.snapshot.name)
             job.update(state=JobState.CANCELLED, message="Cancelled")

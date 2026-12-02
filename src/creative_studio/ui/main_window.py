@@ -1,34 +1,40 @@
 """Main application window.
 
-Layout (Phase 1): Preview in the centre, Media Library on the left, Properties on the
-right, Timeline at the bottom. All four are placeholders that say they are not yet
-implemented. The status bar shows FFmpeg availability.
+Layout: Preview in the centre (placeholder), Media Library on the left, Properties on
+the right (placeholder), Timeline at the bottom (placeholder). The status bar shows
+running jobs, low disk space and FFmpeg availability.
 """
 
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 
 from PySide6.QtCore import QByteArray, Qt, QUrl
 from PySide6.QtGui import QAction, QCloseEvent, QDesktopServices, QKeySequence
-from PySide6.QtWidgets import QDialog, QMainWindow, QMessageBox
+from PySide6.QtWidgets import QDialog, QDockWidget, QFileDialog, QLabel, QMainWindow, QMessageBox
 
 from creative_studio import APP_NAME, __version__
 from creative_studio.app.context import AppContext
+from creative_studio.core.project import PROJECT_FILE_NAME
 from creative_studio.errors import CreativeStudioError
 from creative_studio.services.environment import EnvironmentStatus, FFmpegState
+from creative_studio.services.media_library import JOB_TAG as MEDIA_JOB_TAG
+from creative_studio.storage.disk_space import format_size
+from creative_studio.ui.dialogs.new_project_dialog import NewProjectDialog, default_projects_dir
 from creative_studio.ui.dialogs.settings_dialog import SettingsDialog
+from creative_studio.ui.panels.media_library_panel import MediaLibraryPanel
 from creative_studio.ui.panels.placeholder import PlaceholderPanel, placeholder_dock
-from creative_studio.ui.signals import EnvironmentSignals
+from creative_studio.ui.signals import EnvironmentSignals, ProjectSignals
 from creative_studio.ui.widgets.ffmpeg_status import FFmpegStatusLabel
+from creative_studio.ui.widgets.job_progress import JobProgressWidget
 
 log = logging.getLogger(__name__)
 
-# (title, planned phase, object name, dock area)
-DOCKS = (
-    ("Media Library", 3, "mediaLibraryDock", Qt.DockWidgetArea.LeftDockWidgetArea),
-    ("Properties", 7, "propertiesDock", Qt.DockWidgetArea.RightDockWidgetArea),
-    ("Timeline", 5, "timelineDock", Qt.DockWidgetArea.BottomDockWidgetArea),
+# Placeholder docks: (title, planned phase, object name, dock area)
+PLACEHOLDER_DOCKS = (
+    ("Properties", 6, "propertiesDock", Qt.DockWidgetArea.RightDockWidgetArea),
+    ("Timeline", 4, "timelineDock", Qt.DockWidgetArea.BottomDockWidgetArea),
 )
 
 
@@ -36,29 +42,48 @@ class MainWindow(QMainWindow):
     def __init__(self, context: AppContext) -> None:
         super().__init__()
         self.context = context
-        self.setWindowTitle(f"{APP_NAME} {__version__}")
-        self.resize(1280, 800)
+        self.resize(1360, 820)
         self.setMinimumSize(900, 560)
 
-        self.preview = PlaceholderPanel("Preview", 4, self)
+        self.preview = PlaceholderPanel("Preview", 3, self)
         self.preview.setObjectName("previewPanel")
         self.setCentralWidget(self.preview)
 
-        self.docks = {}
-        for title, phase, name, area in DOCKS:
+        self.media_panel = MediaLibraryPanel(context, self)
+        self.media_panel.new_project_requested.connect(self.new_project)
+        self.media_panel.open_project_requested.connect(self.open_project)
+        self.media_panel.status_message.connect(lambda text: self.statusBar().showMessage(text, 8000))
+        self.media_panel.import_finished.connect(self.update_disk_warning)
+        media_dock = QDockWidget("Media Library", self)
+        media_dock.setObjectName("mediaLibraryDock")
+        media_dock.setWidget(self.media_panel)
+        self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, media_dock)
+        self.docks = {"mediaLibraryDock": media_dock}
+        for title, phase, name, area in PLACEHOLDER_DOCKS:
             dock = placeholder_dock(title, phase, name, self)
             self.addDockWidget(area, dock)
             self.docks[name] = dock
+        self.resizeDocks([media_dock], [520], Qt.Orientation.Horizontal)
         self._default_state = QByteArray(self.saveState())
 
+        self.job_progress = JobProgressWidget(context.jobs, self)
+        self.disk_warning = QLabel(self)
+        self.disk_warning.setObjectName("diskWarning")
+        self.disk_warning.setStyleSheet("QLabel { color: #e57373; }")
+        self.disk_warning.hide()
         self.ffmpeg_status = FFmpegStatusLabel(self)
+        self.statusBar().addPermanentWidget(self.job_progress)
+        self.statusBar().addPermanentWidget(self.disk_warning)
         self.statusBar().addPermanentWidget(self.ffmpeg_status)
         self.statusBar().showMessage("Ready")
 
         self.env_signals = EnvironmentSignals(context.environment, self)
         self.env_signals.status_changed.connect(self.on_environment_status)
+        self.project_signals = ProjectSignals(context.projects, self)
+        self.project_signals.changed.connect(self.on_project_changed)
 
         self._build_menus()
+        self.on_project_changed()
 
     # ------------------------------------------------------------------- menus
     def _action(self, text: str, slot, shortcut=None, *, name: str = "") -> QAction:
@@ -74,8 +99,23 @@ class MainWindow(QMainWindow):
         bar = self.menuBar()
 
         file_menu = bar.addMenu("&File")
-        file_menu.addAction(self._action("E&xit", self.close, QKeySequence.StandardKey.Quit,
-                                         name="exitAction"))
+        file_menu.addAction(self._action("&New Project…", self.new_project, QKeySequence.StandardKey.New,
+                                         name="newProjectAction"))
+        file_menu.addAction(self._action("&Open Project…", lambda: self.open_project(),
+                                         QKeySequence.StandardKey.Open, name="openProjectAction"))
+        self.recent_menu = file_menu.addMenu("Open &Recent")
+        self.recent_menu.aboutToShow.connect(self._fill_recent_menu)
+        self.save_action = self._action("&Save Project", self.save_project, QKeySequence.StandardKey.Save,
+                                        name="saveProjectAction")
+        file_menu.addAction(self.save_action)
+        self.close_action = self._action("&Close Project", self.close_project, name="closeProjectAction")
+        file_menu.addAction(self.close_action)
+        file_menu.addSeparator()
+        self.import_action = self._action("&Import Media…", self.media_panel.import_files_dialog,
+                                          QKeySequence("Ctrl+I"), name="importAction")
+        file_menu.addAction(self.import_action)
+        file_menu.addSeparator()
+        file_menu.addAction(self._action("E&xit", self.close, QKeySequence.StandardKey.Quit, name="exitAction"))
 
         view_menu = bar.addMenu("&View")
         for dock in self.docks.values():
@@ -88,16 +128,140 @@ class MainWindow(QMainWindow):
                                           name="settingsAction"))
         tools_menu.addAction(self._action("Re-check &FFmpeg and Encoders", self.recheck_ffmpeg,
                                           name="recheckAction"))
+        tools_menu.addSeparator()
+        self.recheck_media_action = self._action("Re-check &Media Files", self.media_panel.recheck,
+                                                 name="recheckMediaAction")
+        tools_menu.addAction(self.recheck_media_action)
+        self.clean_cache_action = self._action("&Clean Project Cache…", self.clean_cache, name="cleanCacheAction")
+        tools_menu.addAction(self.clean_cache_action)
 
         help_menu = bar.addMenu("&Help")
         help_menu.addAction(self._action("Open &Log Folder", self.open_log_folder, name="logsAction"))
         help_menu.addAction(self._action("&About", self.show_about, name="aboutAction"))
 
-    # ----------------------------------------------------------------- actions
+    def _fill_recent_menu(self) -> None:
+        self.recent_menu.clear()
+        recent = self.context.settings.recent_projects
+        if not recent:
+            self.recent_menu.addAction("(none)").setEnabled(False)
+        for folder in recent:
+            self.recent_menu.addAction(folder, lambda f=folder: self.open_project(Path(f)))
+
+    # ------------------------------------------------------- project actions
     def start(self) -> None:
         """Called once after the window is shown: kick off background checks."""
         self.context.check_environment()
 
+    def on_project_changed(self) -> None:
+        projects = self.context.projects
+        is_open = projects.is_open
+        title = f"{APP_NAME} {__version__}"
+        if is_open:
+            title = f"{projects.project.name}{'*' if projects.is_dirty else ''} — {title}"
+        self.setWindowTitle(title)
+        for action in (self.save_action, self.close_action, self.import_action,
+                       self.recheck_media_action, self.clean_cache_action):
+            action.setEnabled(is_open)
+
+    def new_project(self) -> None:
+        if not self.maybe_save_changes():
+            return
+        dialog = NewProjectDialog(self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._replace_project(lambda: self.context.projects.create(dialog.location(), dialog.project_name()))
+
+    def open_project(self, path: Path | None = None) -> None:
+        if not self.maybe_save_changes():
+            return
+        if path is None:
+            start = self.context.settings.recent_projects[0] if self.context.settings.recent_projects \
+                else str(default_projects_dir())
+            chosen, _ = QFileDialog.getOpenFileName(self, "Open project", start,
+                                                    f"Creative Studio project ({PROJECT_FILE_NAME})")
+            if not chosen:
+                return
+            path = Path(chosen).parent
+        self._replace_project(lambda: self.context.projects.open(path), recent_path=path)
+
+    def _replace_project(self, action, recent_path: Path | None = None) -> None:
+        self.context.jobs.cancel_tag(MEDIA_JOB_TAG)   # never let old jobs touch the new project
+        try:
+            action()
+        except CreativeStudioError as exc:
+            log.warning("Project open/create failed: %s", exc)
+            if recent_path is not None and not (Path(recent_path) / PROJECT_FILE_NAME).exists():
+                self.context.forget_project(str(recent_path))
+            self.show_error("Project", exc.user_message)
+            return
+        folder = self.context.projects.folder
+        self.context.remember_project(folder)
+        self.statusBar().showMessage(f"Project: {folder}", 8000)
+        if self.context.projects.project.media:
+            self.media_panel.recheck()
+        self.update_disk_warning()
+
+    def save_project(self) -> bool:
+        try:
+            self.context.projects.save()
+        except CreativeStudioError as exc:
+            self.show_error("Save project", exc.user_message)
+            return False
+        self.statusBar().showMessage("Project saved", 5000)
+        return True
+
+    def close_project(self) -> None:
+        if self.maybe_save_changes():
+            self.context.jobs.cancel_tag(MEDIA_JOB_TAG)
+            self.context.projects.close()
+            self.update_disk_warning()
+
+    def maybe_save_changes(self) -> bool:
+        """True if it is OK to continue (saved, discarded, or nothing to save)."""
+        projects = self.context.projects
+        if not projects.is_open or not projects.is_dirty:
+            return True
+        answer = self.ask_save_changes(projects.project.name)
+        if answer == QMessageBox.StandardButton.Save:
+            return self.save_project()
+        return answer == QMessageBox.StandardButton.Discard
+
+    def ask_save_changes(self, name: str) -> QMessageBox.StandardButton:
+        return QMessageBox.question(
+            self, "Unsaved changes", f'Save changes to project "{name}"?',
+            QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard
+            | QMessageBox.StandardButton.Cancel)
+
+    def clean_cache(self) -> None:
+        size, count = self.context.media.cache_usage()
+        box = QMessageBox(self)
+        box.setWindowTitle("Clean project cache")
+        box.setText(f"The project cache holds {count} generated file(s), {format_size(size)}.\n\n"
+                    "Cleaning never touches your original media.")
+        unused = box.addButton("Remove unused files", QMessageBox.ButtonRole.AcceptRole)
+        everything = box.addButton("Remove all (previews are recreated)", QMessageBox.ButtonRole.DestructiveRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked not in (unused, everything):
+            return
+        freed = self.context.media.clean_cache(everything=clicked is everything)
+        self.statusBar().showMessage(f"Cache cleaned: {format_size(freed)} freed", 8000)
+        if clicked is everything:
+            self.media_panel.model.clear_thumbnail_cache()
+            self.media_panel.recheck()   # recreates thumbnails in the background
+
+    def update_disk_warning(self) -> None:
+        space = self.context.media.disk_space()
+        if space is not None and space.is_low(self.context.settings.low_disk_space_gb):
+            self.disk_warning.setText(f"⚠ Low disk space: {space.describe()}")
+            self.disk_warning.setToolTip("Free up space or move the project to another drive "
+                                         "before importing more media or exporting.")
+            self.disk_warning.show()
+        else:
+            self.disk_warning.hide()
+
+    # ----------------------------------------------------------- other actions
     def reset_layout(self) -> None:
         self.restoreState(self._default_state)
         for dock in self.docks.values():
@@ -117,9 +281,10 @@ class MainWindow(QMainWindow):
             self.context.apply_settings(dialog.result_settings())
         except CreativeStudioError as exc:
             log.error("Saving settings failed: %s", exc)
-            QMessageBox.warning(self, "Settings", exc.user_message)
+            self.show_error("Settings", exc.user_message)
             return
         self.statusBar().showMessage("Settings saved", 5000)
+        self.update_disk_warning()
 
     def recheck_ffmpeg(self) -> None:
         self.context.check_environment(force_detect=True)
@@ -134,14 +299,21 @@ class MainWindow(QMainWindow):
 
     def show_about(self) -> None:
         status = self.context.environment.status
-        ffmpeg = (f"FFmpeg {status.ffmpeg.ffmpeg.version}" if status.ffmpeg
-                  else "FFmpeg not available")
+        ffmpeg = f"FFmpeg {status.ffmpeg.ffmpeg.version}" if status.ffmpeg else "FFmpeg not available"
         QMessageBox.about(
-            self,
-            f"About {APP_NAME}",
+            self, f"About {APP_NAME}",
             f"<b>{APP_NAME}</b> {__version__}<br>Local-first creative media studio.<br><br>{ffmpeg}",
         )
 
+    def show_error(self, title: str, text: str) -> None:
+        QMessageBox.warning(self, title, text)
+
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 (Qt naming)
+        if not self.maybe_save_changes():
+            event.ignore()
+            return
         log.info("Main window closing")
+        self.context.jobs.cancel_all()
+        self.media_panel.detach()
+        self.job_progress.detach()
         super().closeEvent(event)

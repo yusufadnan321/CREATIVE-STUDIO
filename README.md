@@ -5,9 +5,9 @@ finished creative outputs — promotional videos, social reels/shorts, product a
 educational clips and personal projects. Local-first, non-destructive, with optional
 AI assistance that you control.
 
-> **Status:** Phase 1 complete. The application launches, detects FFmpeg and working
-> video encoders, and has a settings dialog. Projects, media import and editing are
-> **not yet implemented** (the panels say so).
+> **Status:** Phase 2 complete. You can create projects, import and organise video,
+> image and audio files, and find moved media. Preview, editing and export are
+> **not yet implemented** (those panels say so).
 > See `IMPLEMENTATION_STATUS.md` and `PROJECT_PLAN.md`.
 
 ## Requirements
@@ -66,6 +66,28 @@ result. Use **Tools → Re-check FFmpeg and Encoders** after changing drivers.
 
 `pyproject.toml` holds package metadata and pytest configuration.
 
+## Using projects and media
+
+1. **File → New Project…** — choose a name and location. A project is a folder containing
+   `project.json` (references and settings), `cache\` (thumbnails) and `exports\`.
+2. **Import Files…**, **Import Folder…** (includes subfolders) or drag files onto the
+   Media Library. Supported: MP4, MOV, MKV, AVI, WEBM, M4V, MTS, WMV, FLV, 3GP, MPG ·
+   JPG, PNG, WEBP, BMP, TIFF, GIF · MP3, WAV, M4A, AAC, FLAC, OGG, OPUS, WMA — as far as
+   the installed FFmpeg can read them. Files that cannot be read are listed afterwards.
+3. Browse in **grid** or **list** view; search, filter by type/category, sort, and
+   right-click to set categories, relink, show in Explorer or remove.
+4. **File → Save** (Ctrl+S). The title shows `*` while there are unsaved changes.
+
+Your files are never copied, moved, changed or deleted. "Remove from Project" only
+removes the reference. If a file is moved or renamed, it is marked **MISSING**:
+- use **Find Missing…** and pick the folder it is now in (renamed files are recognised
+  by content), or right-click → **Relink…** to choose it directly;
+- if you move the project folder together with media stored inside it, links are
+  repaired automatically when the project is opened.
+
+A warning appears when the drive holding the project has less than 2 GB free
+(`low_disk_space_gb` in settings).
+
 ## Launch
 
 ```powershell
@@ -98,8 +120,9 @@ Tests never touch your real settings or logs: each test uses a temporary
 |---|---|
 | Settings | `%APPDATA%\CreativeStudio\settings.json` |
 | Logs | `%LOCALAPPDATA%\CreativeStudio\logs\creative_studio.log` (rotated, 5 × 1 MB) |
-| Caches (encoder test results; later thumbnails, proxies, temp) | `%LOCALAPPDATA%\CreativeStudio\cache\` — changeable in Tools → Settings |
-| Projects and exports | Folders you choose (from Phase 2) |
+| App cache (encoder test results) | `%LOCALAPPDATA%\CreativeStudio\cache\` — changeable in Tools → Settings |
+| Projects | Folders you choose; default `Documents\Creative Studio Projects` |
+| Thumbnails and other generated data | `<project>\cache\` — Tools → Clean Project Cache |
 | API keys (from Phase 11) | Windows Credential Manager only — never in files |
 
 Set `CREATIVE_STUDIO_HOME` to keep all of the above (except projects) in one folder.
@@ -126,6 +149,10 @@ tools/                 developer scripts; optional portable FFmpeg in tools\ffmp
   run with `--log-level DEBUG`.
 - **Settings seem reset** — a corrupt settings file is renamed to
   `settings.json.corrupt-<timestamp>` and defaults are used; the log says why.
+- **A file shows "Changed"** — its content differs from when it was imported (edited or
+  re-exported). Re-import it, or right-click → Relink… to accept the new version.
+- **Thumbnails missing or wrong** — Tools → Clean Project Cache… → Remove all; they are
+  recreated automatically.
 - **Status bar says "FFmpeg: not available"** — install FFmpeg (above), or set its path
   in Tools → Settings and press **Test FFmpeg**. If you set a path that is wrong, the app
   reports it rather than silently using another FFmpeg; clear the field to auto-detect.

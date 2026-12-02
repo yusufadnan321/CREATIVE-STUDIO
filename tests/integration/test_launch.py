@@ -15,7 +15,7 @@ def test_application_launches_in_smoke_test_mode(isolated_app_home):
     env = {**os.environ, "PYTHONPATH": str(SRC)}
     result = subprocess.run(
         [sys.executable, "-m", "creative_studio", "--smoke-test"],
-        env=env, capture_output=True, text=True, encoding="utf-8", timeout=60,
+        env=env, capture_output=True, text=True, encoding="utf-8", timeout=180,  # generous: first start after a reboot can be slow (DLL scanning)
     )
     assert result.returncode == 0, result.stderr
     log_file = isolated_app_home / "logs" / "creative_studio.log"
