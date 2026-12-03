@@ -2,6 +2,8 @@
 
 * One render at a time, as a background job tagged ``"render"`` (the UI never waits).
 * The plan is taken from a snapshot of the timeline, so editing during a render is safe.
+  Overlays are drawn into PNGs at that moment by the injected ``rasterizer`` (Qt, GUI
+  thread) and written into the job's working folder.
 * Working files (filter graph, FFmpeg log, the video being written) live in
   ``<project>/cache/render_tmp/<job>/``; the finished, verified file is then moved to
   its destination. Cancelled or failed renders leave nothing behind.
@@ -11,6 +13,7 @@
 
 from __future__ import annotations
 
+import copy
 import logging
 import os
 import shutil
@@ -39,6 +42,7 @@ from creative_studio.media.render import (
     quality_by_key,
     run_render,
 )
+from creative_studio.media.render_layers import RenderOverlay
 from creative_studio.services.jobs import JobContext, JobManager, JobSnapshot
 from creative_studio.services.project_service import ProjectService
 from creative_studio.storage.disk_space import GB, check_disk_space
@@ -106,13 +110,17 @@ class RenderService:
         *,
         runner: Callable[..., None] = run_render,
         prober: Callable[..., tuple] = probe_file,
+        rasterizer: Callable[..., object] | None = None,
     ) -> None:
+        """``rasterizer(overlay, width, height)`` returns an object with ``png``, ``x``, ``y``
+        (see ``graphics.overlay_renderer.rasterize``); needed only for overlays."""
         self._projects = projects
         self._jobs = jobs
         self._tools = tools
         self._encoders = encoders
         self._run = runner
         self._probe = prober
+        self._rasterize = rasterizer
         self._current: int | None = None
 
     # -------------------------------------------------------------- queries
@@ -191,9 +199,23 @@ class RenderService:
             profile: OutputProfile = project.settings.output
             if max_height is not None:
                 profile = profile.scaled_to_height(max_height)
-            clips = list(project.timeline.clips)
-            media = {m.id: m for m in project.media}
-            return build_plan(clips, media.get, profile, quality, chosen)
+            timeline = copy.deepcopy(project.timeline)
+            media = {m.id: copy.copy(m) for m in project.media}
+        overlays = self._draw_overlays(timeline.overlays, profile)
+        return build_plan(timeline.clips, media.get, profile, quality, chosen, overlays=overlays,
+                          music=timeline.music, mix=timeline.mix)
+
+    def _draw_overlays(self, overlays, profile: OutputProfile) -> list[RenderOverlay]:
+        if not overlays:
+            return []
+        if self._rasterize is None:
+            raise RenderError("no overlay rasterizer", user_message="Overlays cannot be drawn in this setup.")
+        result = []
+        for overlay in overlays:
+            raster = self._rasterize(overlay, profile.width, profile.height)
+            result.append(RenderOverlay(raster.png, raster.x, raster.y, overlay.start, overlay.duration,
+                                        overlay.fade_in, overlay.fade_out))
+        return result
 
     def _check_output(self, plan: RenderPlan, output: Path, overwrite: bool) -> None:
         if any(same_file(output, src) for src in plan.source_paths):
@@ -235,8 +257,13 @@ class RenderService:
 
             graph = work_dir / "filter_graph.txt"
             graph.write_text(build_filter_graph(plan), encoding="utf-8")
+            overlay_files = []
+            for index, overlay in enumerate(plan.overlays):
+                path = work_dir / f"overlay_{index:03d}.png"
+                path.write_bytes(overlay.image)
+                overlay_files.append(path)
             temp_output = work_dir / f"render{OUTPUT_SUFFIX}"
-            args = build_args(tools.ffmpeg.path, plan, graph, temp_output, tools.ffmpeg.version)
+            args = build_args(tools.ffmpeg.path, plan, graph, temp_output, tools.ffmpeg.version, overlay_files)
 
             total = plan.duration
 

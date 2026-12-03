@@ -33,11 +33,22 @@ from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
 
+from creative_studio.core.audio import AudioMix, MusicClip
 from creative_studio.core.media import MediaItem, MediaStatus, MediaType
 from creative_studio.core.output import FitMode, OutputProfile
 from creative_studio.core.timeline import Clip, Timeline
 from creative_studio.errors import OperationCancelled, RenderError
 from creative_studio.media.encoders import CPU_H264, HARDWARE_H264, failure_reason
+from creative_studio.media.render_layers import (
+    RenderMusic,
+    RenderOverlay,
+    fit_overlays,
+    music_filters,
+    music_input_args,
+    overlay_filters,
+    overlay_input_args,
+    plan_music,
+)
 
 log = logging.getLogger(__name__)
 
@@ -115,6 +126,7 @@ class RenderClip:
     duration: float                # seconds on the output, a whole number of frames
     has_audio: bool
     overlap_next: float = 0.0      # crossfade with the next clip, a whole number of frames
+    volume: float = 1.0            # clip volume × original-audio master volume
 
 
 @dataclass(frozen=True)
@@ -123,6 +135,8 @@ class RenderPlan:
     profile: OutputProfile
     quality: Quality
     encoder: str
+    overlays: tuple[RenderOverlay, ...] = ()
+    music: tuple[RenderMusic, ...] = ()
 
     @property
     def duration(self) -> float:
@@ -130,7 +144,7 @@ class RenderPlan:
 
     @property
     def source_paths(self) -> set[Path]:
-        return {c.path for c in self.clips}
+        return {c.path for c in self.clips} | {m.path for m in self.music}
 
 
 def _frames(seconds: float, fps: float) -> int:
@@ -144,12 +158,17 @@ def build_plan(
     quality: Quality,
     encoder: str,
     *,
+    overlays: Sequence[RenderOverlay] = (),
+    music: Sequence[MusicClip] = (),
+    mix: AudioMix | None = None,
     exists: Callable[[Path], bool] = Path.is_file,
 ) -> RenderPlan:
-    """Check every clip and convert durations to whole frames.
+    """Check every clip and convert durations to whole frames; fit overlays and music
+    to the video length.
 
     Raises RenderError if the timeline is empty or any original file is missing.
     """
+    mix = mix or AudioMix()
     if not clips:
         raise RenderError("empty timeline", user_message="The timeline is empty. Add clips before rendering.")
     missing: list[str] = []
@@ -162,19 +181,22 @@ def build_plan(
         if item.status is MediaStatus.MISSING or not exists(Path(item.path)):
             missing.append(item.filename)
         items.append(item)
+    fps = profile.fps
+    timeline = Timeline(list(clips))
+    frames = [max(1, _frames(c.duration, fps)) for c in clips]
+    overlaps = [min(_frames(timeline.overlap(i), fps), frames[i] // 2, frames[i + 1] // 2)
+                if i < len(clips) - 1 else 0 for i in range(len(clips))]
+    total = (sum(frames) - sum(overlaps)) / fps
+    music_plan, missing_music = plan_music(music, lookup, mix, total, exists)
+    missing += missing_music
     if missing:
         names = "\n".join(f"• {n}" for n in dict.fromkeys(missing))
         raise RenderError(f"missing media: {missing}",
                           user_message=f"These original files are missing; relink them first:\n{names}")
 
-    fps = profile.fps
-    timeline = Timeline(list(clips))
-    frames = [max(1, _frames(c.duration, fps)) for c in clips]
     result: list[RenderClip] = []
     for index, (clip, item) in enumerate(zip(clips, items, strict=True)):
-        overlap = 0
-        if index < len(clips) - 1:
-            overlap = min(_frames(timeline.overlap(index), fps), frames[index] // 2, frames[index + 1] // 2)
+        overlap = overlaps[index]
         is_image = item.media_type is MediaType.IMAGE
         result.append(RenderClip(
             path=Path(item.path), media_type=item.media_type,
@@ -182,8 +204,9 @@ def build_plan(
             duration=frames[index] / fps,
             has_audio=item.info.has_audio and not is_image,
             overlap_next=overlap / fps,
+            volume=round(clip.volume * mix.original_volume, 4),
         ))
-    return RenderPlan(tuple(result), profile, quality, encoder)
+    return RenderPlan(tuple(result), profile, quality, encoder, fit_overlays(overlays, total, fps), music_plan)
 
 
 # ---------------------------------------------------------- filter graph
@@ -206,7 +229,8 @@ def _frame_filter(profile: OutputProfile) -> str:
 
 def build_filter_graph(plan: RenderPlan) -> str:
     """One chain per clip (normalise size/rate/format, exact length), then join the
-    clips with concat (cut) or xfade/acrossfade (crossfade). Output labels: [vout] [aout].
+    clips with concat (cut) or xfade/acrossfade (crossfade), then add the overlays and
+    mix in the music (see ``render_layers``). Output labels: [vout] [aout].
 
     Every clip is put on the same time base (AVTB) because xfade refuses inputs whose time
     bases differ, and concat output uses AVTB — a crossfade after a cut would fail otherwise."""
@@ -218,9 +242,10 @@ def build_filter_graph(plan: RenderPlan) -> str:
             f"[{i}:v:0]fps={rate},{frame},setsar=1,format=yuv420p,"
             f"tpad=stop_mode=clone:stop_duration={d},trim=duration={d},setpts=PTS-STARTPTS,settb=AVTB[v{i}]"
         )
-        if clip.has_audio:
+        if clip.has_audio and clip.volume > 0:
+            gain = f",volume={_num(clip.volume)}" if clip.volume != 1 else ""
             lines.append(
-                f"[{i}:a:0]aresample={AUDIO_RATE},aformat=sample_fmts=fltp:channel_layouts=stereo,"
+                f"[{i}:a:0]aresample={AUDIO_RATE},aformat=sample_fmts=fltp:channel_layouts=stereo{gain},"
                 f"apad,atrim=duration={d},asetpts=PTS-STARTPTS[a{i}]"
             )
         else:
@@ -242,6 +267,9 @@ def build_filter_graph(plan: RenderPlan) -> str:
             lines.append(f"[{v}][{a}][v{i}][a{i}]concat=n=2:v=1:a=1[{nv}][{na}]")
         length += plan.clips[i].duration - overlap
         v, a = nv, na
+    overlay_lines, v = overlay_filters(v, plan.overlays, len(plan.clips))
+    music_lines, a = music_filters(a, plan.music, len(plan.clips) + len(plan.overlays))
+    lines += overlay_lines + music_lines
     lines.append(f"[{v}]null[vout]")
     lines.append(f"[{a}]anull[aout]")
     return ";\n".join(lines) + "\n"
@@ -262,13 +290,20 @@ def _input_args(clip: RenderClip) -> list[str]:
 
 
 def build_args(ffmpeg: Path, plan: RenderPlan, graph_file: Path, output: Path,
-               ffmpeg_version: str = "") -> list[str]:
+               ffmpeg_version: str = "", overlay_files: Sequence[Path] = ()) -> list[str]:
+    """``overlay_files``: the overlay PNGs written to disk, in ``plan.overlays`` order."""
+    if len(overlay_files) != len(plan.overlays):
+        raise ValueError("one file per overlay is required")
     major = ffmpeg_major_version(ffmpeg_version)
     # FFmpeg 7 replaced -filter_complex_script with the generic "-/option file" form.
     graph_option = "-filter_complex_script" if major is not None and major < 7 else "-/filter_complex"
     args = [str(ffmpeg), "-hide_banner", "-nostdin", "-loglevel", "warning", "-y"]
     for clip in plan.clips:
         args += _input_args(clip)
+    for overlay, path in zip(plan.overlays, overlay_files, strict=True):
+        args += overlay_input_args(path, overlay, _rate(plan.profile.fps))
+    for music in plan.music:
+        args += music_input_args(music)
     args += [graph_option, str(graph_file), "-map", "[vout]", "-map", "[aout]"]
     args += video_codec_args(plan.encoder, plan.quality)
     args += ["-pix_fmt", "yuv420p", "-r", _rate(plan.profile.fps),

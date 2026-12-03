@@ -29,7 +29,8 @@ PROJECT_FILE_NAME = "project.json"
 CACHE_DIR_NAME = "cache"
 THUMBNAIL_DIR_NAME = "thumbnails"
 EXPORTS_DIR_NAME = "exports"
-PROJECT_SCHEMA_VERSION = 3   # 1: media + categories; 2: + timeline; 3: + settings, transitions
+PROJECT_SCHEMA_VERSION = 4   # 1: media + categories; 2: + timeline; 3: + settings, transitions;
+#                              4: + overlays, music, audio mix, clip volume, brand
 FORMAT_MARKER = "creative-studio-project"
 
 
@@ -48,6 +49,7 @@ class Project:
     categories: list[str] = field(default_factory=list)
     timeline: Timeline = field(default_factory=Timeline)
     settings: ProjectSettings = field(default_factory=ProjectSettings)
+    brand_id: str | None = None       # brand profile used for new overlays (none = no brand)
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
     created_at: str = field(default_factory=_now)
     modified_at: str = field(default_factory=_now)
@@ -66,6 +68,7 @@ class Project:
             "categories": list(self.categories),
             "media": [m.to_dict() for m in self.media],
             "settings": self.settings.to_dict(),
+            "brand_id": self.brand_id,
             "timeline": self.timeline.to_dict(),
         }
 
@@ -86,9 +89,10 @@ class Project:
             media = [MediaItem.from_dict(m) for m in data.get("media", [])]
             timeline = Timeline.from_dict(data.get("timeline"))
             known = {m.id for m in media}
-            unknown = [c for c in timeline.clips if c.media_id not in known]
+            unknown = [c for c in [*timeline.clips, *timeline.music] if c.media_id not in known]
             if unknown:
                 raise ValueError(f"{len(unknown)} timeline clip(s) refer to unknown media")
+            brand_id = data.get("brand_id")
             return cls(
                 id=str(data["id"]),
                 name=str(data["name"]),
@@ -98,6 +102,7 @@ class Project:
                 media=media,
                 timeline=timeline,
                 settings=ProjectSettings.from_dict(data.get("settings")),
+                brand_id=str(brand_id) if brand_id else None,
             )
         except (KeyError, TypeError, ValueError) as exc:
             raise ProjectFormatError(f"The project file is damaged ({exc}).") from exc
@@ -109,6 +114,8 @@ def migrate(data: dict[str, Any]) -> dict[str, Any]:
         data = _v1_to_v2(data)
     if data["schema_version"] == 2:
         data = _v2_to_v3(data)
+    if data["schema_version"] == 3:
+        data = _v3_to_v4(data)
     return data
 
 
@@ -123,3 +130,13 @@ def _v2_to_v3(data: dict[str, Any]) -> dict[str, Any]:
     v2 projects get the default settings; their clips have no transition field and
     therefore keep plain cuts."""
     return {**data, "schema_version": 3, "settings": ProjectSettings().to_dict()}
+
+
+def _v3_to_v4(data: dict[str, Any]) -> dict[str, Any]:
+    """Version 4 added overlays, music, the audio mix, clip volume and the brand choice.
+
+    v3 projects get none of them (no overlays, no music, full volume, no brand)."""
+    timeline = dict(data.get("timeline") or {"clips": []})
+    timeline.setdefault("overlays", [])
+    timeline.setdefault("music", [])
+    return {**data, "schema_version": 4, "timeline": timeline, "brand_id": None}

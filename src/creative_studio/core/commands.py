@@ -10,6 +10,7 @@ from __future__ import annotations
 import copy
 from abc import ABC, abstractmethod
 
+from creative_studio.core.audio import AudioMix
 from creative_studio.core.timeline import Clip, Timeline
 
 DEFAULT_UNDO_LIMIT = 200
@@ -99,6 +100,76 @@ class SetTransition(Command):
     def undo(self, timeline: Timeline) -> None:
         for clip_id, (kind, duration) in self.old.items():
             timeline.set_transition(clip_id, kind, duration)
+
+
+class SetClipVolume(Command):
+    def __init__(self, clip_ids: list[str], volume: float) -> None:
+        self.clip_ids = list(dict.fromkeys(clip_ids))
+        self.volume = volume
+        self.old: dict[str, float] = {}
+        self.text = "Mute Clip" if volume == 0 else "Change Clip Volume"
+
+    def redo(self, timeline: Timeline) -> None:
+        self.old = {clip_id: timeline.set_volume(clip_id, self.volume) for clip_id in self.clip_ids}
+
+    def undo(self, timeline: Timeline) -> None:
+        for clip_id, volume in self.old.items():
+            timeline.set_volume(clip_id, volume)
+
+
+class SetAudioMix(Command):
+    text = "Change Audio Mix"
+
+    def __init__(self, mix: AudioMix) -> None:
+        self.mix = copy.copy(mix)
+        self.old: AudioMix | None = None
+
+    def redo(self, timeline: Timeline) -> None:
+        self.old, timeline.mix = timeline.mix, copy.copy(self.mix)
+
+    def undo(self, timeline: Timeline) -> None:
+        assert self.old is not None
+        timeline.mix = self.old
+
+
+class AddItem(Command):
+    """Add an overlay or a music clip (``kind`` = "overlays" / "music")."""
+
+    def __init__(self, kind: str, item, text: str) -> None:
+        self.kind, self.item, self.text = kind, copy.deepcopy(item), text
+
+    def redo(self, timeline: Timeline) -> None:
+        timeline.add_item(self.kind, copy.deepcopy(self.item))
+
+    def undo(self, timeline: Timeline) -> None:
+        timeline.remove_items(self.kind, [self.item.id])
+
+
+class RemoveItems(Command):
+    def __init__(self, kind: str, item_ids: list[str], text: str) -> None:
+        self.kind, self.item_ids, self.text = kind, list(dict.fromkeys(item_ids)), text
+        self.removed: list = []
+
+    def redo(self, timeline: Timeline) -> None:
+        self.removed = timeline.remove_items(self.kind, self.item_ids)
+
+    def undo(self, timeline: Timeline) -> None:
+        timeline.restore_items(self.kind, self.removed)
+
+
+class ReplaceItems(Command):
+    """Replace edited overlays/music clips (matched by id) — one undo step for all."""
+
+    def __init__(self, kind: str, items: list, text: str) -> None:
+        self.kind, self.items, self.text = kind, [copy.deepcopy(i) for i in items], text
+        self.old: list = []
+
+    def redo(self, timeline: Timeline) -> None:
+        self.old = [timeline.replace_item(self.kind, copy.deepcopy(item)) for item in self.items]
+
+    def undo(self, timeline: Timeline) -> None:
+        for item in reversed(self.old):
+            timeline.replace_item(self.kind, item)
 
 
 class UndoStack:

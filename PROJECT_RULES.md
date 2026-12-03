@@ -19,6 +19,14 @@ These rules are permanent and apply to every phase.
 6. Important editing decisions are reviewable. AI output is always a proposal the user
    can preview, accept, reject or revise.
 7. Never publish content automatically.
+8. No music, sound effects, fonts, images or other content is bundled with the app or
+   added to a project automatically. Users bring their own media and are reminded to use
+   only content they have the right to use.
+9. Brand profiles are created by the user, are optional and are chosen per project
+   (a project may use none). No brand is assumed, and changing or deleting a profile
+   never silently changes existing overlays.
+10. Text must render correctly in any script the installed fonts support (shaping via
+    Qt/HarfBuzz); Bangla and English, including mixed lines, are tested.
 
 ## 2. Hardware rules
 
@@ -57,6 +65,9 @@ These rules are permanent and apply to every phase.
 10. Renders write to a working folder inside the project cache, are verified with
     FFprobe, and only then move to the destination. Cancelled or failed renders leave no
     partial files. An output path may never be one of the project's original media files.
+11. User-chosen files that the app keeps (e.g. brand logos) are **copied** into the app's
+    own folders; the user's original file is only read. Overlay images for a render are
+    written to that render's working folder and removed with it.
 
 ## 4. Development process rules
 

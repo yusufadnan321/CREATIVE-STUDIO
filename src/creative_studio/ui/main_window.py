@@ -1,7 +1,7 @@
 """Main application window.
 
 Layout: Preview in the centre (source monitor + timeline playback), Media Library on
-the left, Properties on the right (placeholder), Timeline at the bottom. The status bar
+the left, Properties on the right, Timeline (with overlay and music lanes) at the bottom. The status bar
 shows running jobs, low disk space and FFmpeg availability.
 """
 
@@ -21,11 +21,14 @@ from creative_studio.errors import CreativeStudioError
 from creative_studio.services.environment import EnvironmentStatus, FFmpegState
 from creative_studio.services.media_library import JOB_TAG as MEDIA_JOB_TAG
 from creative_studio.storage.disk_space import format_size
+from creative_studio.ui.dialogs.brand_dialog import BrandManagerDialog
 from creative_studio.ui.dialogs.new_project_dialog import NewProjectDialog, default_projects_dir
 from creative_studio.ui.dialogs.settings_dialog import SettingsDialog
 from creative_studio.ui.panels.media_library_panel import MediaLibraryPanel
 from creative_studio.ui.panels.placeholder import placeholder_dock
+from creative_studio.ui.overlay_controller import OverlayController
 from creative_studio.ui.panels.preview_panel import PreviewPanel
+from creative_studio.ui.panels.properties_panel import PropertiesPanel
 from creative_studio.ui.panels.timeline_panel import TimelinePanel
 from creative_studio.ui.render_controller import RenderController
 from creative_studio.ui.signals import EnvironmentSignals, ProjectSignals, TimelineSignals
@@ -34,10 +37,9 @@ from creative_studio.ui.widgets.job_progress import JobProgressWidget
 
 log = logging.getLogger(__name__)
 
-# Placeholder docks: (title, planned phase, object name, dock area)
-PLACEHOLDER_DOCKS = (
-    ("Properties", 5, "propertiesDock", Qt.DockWidgetArea.RightDockWidgetArea),
-)
+# Placeholder docks for features planned in later phases: (title, phase, object name, dock area).
+# Empty since Phase 5 (Properties became real).
+PLACEHOLDER_DOCKS: tuple = ()
 
 
 class MainWindow(QMainWindow):
@@ -65,13 +67,25 @@ class MainWindow(QMainWindow):
         media_dock.setObjectName("mediaLibraryDock")
         media_dock.setWidget(self.media_panel)
         self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, media_dock)
-        self.timeline_panel = TimelinePanel(context, self.undo_action, self.redo_action, self)
+        self.overlays = OverlayController(context, self, playhead=lambda: self.preview.timeline_position,
+                                          frame=self.preview.timeline_frame)
+        self.overlays.status_message.connect(lambda text: self.statusBar().showMessage(text, 8000))
+        self.timeline_panel = TimelinePanel(context, self.undo_action, self.redo_action, self,
+                                            controller=self.overlays)
         self.timeline_panel.status_message.connect(lambda text: self.statusBar().showMessage(text, 8000))
         timeline_dock = QDockWidget("Timeline", self)
         timeline_dock.setObjectName("timelineDock")
         timeline_dock.setWidget(self.timeline_panel)
         self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, timeline_dock)
-        self.docks = {"mediaLibraryDock": media_dock, "timelineDock": timeline_dock}
+        self.properties = PropertiesPanel(context, self.overlays, self)
+        self.properties.status_message.connect(lambda text: self.statusBar().showMessage(text, 8000))
+        self.properties.manage_brands_requested.connect(self.manage_brands)
+        properties_dock = QDockWidget("Properties", self)
+        properties_dock.setObjectName("propertiesDock")
+        properties_dock.setWidget(self.properties)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, properties_dock)
+        self.docks = {"mediaLibraryDock": media_dock, "timelineDock": timeline_dock,
+                      "propertiesDock": properties_dock}
         for title, phase, name, area in PLACEHOLDER_DOCKS:
             dock = placeholder_dock(title, phase, name, self)
             self.addDockWidget(area, dock)
@@ -156,6 +170,19 @@ class MainWindow(QMainWindow):
         self.add_to_timeline_action = self._action("&Add Selected Media to Timeline", self.add_selected_to_timeline,
                                                    QKeySequence("Ctrl+T"), name="addToTimelineAction")
         edit_menu.addAction(self.add_to_timeline_action)
+        self.add_text_action = self._action("Add &Text", lambda: self.overlays.add_text(), QKeySequence("Ctrl+Shift+T"),
+                                            name="addTextAction")
+        self.add_logo_action = self._action("Add &Logo", lambda: self.overlays.add_logo(), name="addLogoAction")
+        self.add_image_action = self._action("Add &Image…", lambda: self.overlays.add_image(), name="addImageAction")
+        self.add_shape_action = self._action("Add S&hape", lambda: self.overlays.add_shape(), name="addShapeAction")
+        self.add_music_action = self._action("Add Background &Music…", lambda: self.overlays.add_music(),
+                                             QKeySequence("Ctrl+M"), name="addMusicAction")
+        self.layer_actions = (self.add_text_action, self.add_logo_action, self.add_image_action,
+                              self.add_shape_action, self.add_music_action)
+        edit_menu.addSeparator()
+        for action in self.layer_actions:
+            edit_menu.addAction(action)
+        edit_menu.addSeparator()
         edit_menu.addAction(self._action("&Play / Pause (Space)", self.preview.toggle_play, name="playPauseAction"))
 
         view_menu = bar.addMenu("&View")
@@ -169,6 +196,7 @@ class MainWindow(QMainWindow):
                                           name="settingsAction"))
         tools_menu.addAction(self._action("Re-check &FFmpeg and Encoders", self.recheck_ffmpeg,
                                           name="recheckAction"))
+        tools_menu.addAction(self._action("&Brand Profiles…", self.manage_brands, name="brandProfilesAction"))
         tools_menu.addSeparator()
         self.recheck_media_action = self._action("Re-check &Media Files", self.media_panel.recheck,
                                                  name="recheckMediaAction")
@@ -202,7 +230,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(title)
         for action in (self.save_action, self.close_action, self.import_action,
                        self.recheck_media_action, self.clean_cache_action, self.add_to_timeline_action,
-                       self.project_settings_action):
+                       self.project_settings_action, *self.layer_actions):
             action.setEnabled(is_open)
         rendering = self.renderer.busy
         self.export_action.setEnabled(is_open and not rendering)
@@ -335,6 +363,7 @@ class MainWindow(QMainWindow):
         self.timeline_panel.seek_requested.connect(self.preview.show_timeline)
         self.timeline_panel.edit_clip_requested.connect(self.preview.edit_clip)
         self.preview.timeline_position_changed.connect(self.timeline_panel.set_playhead)
+        self.timeline_panel.selection_changed.connect(self.properties.set_selection)
 
     def add_selected_to_timeline(self) -> None:
         ids = self.media_panel.selected_ids()
@@ -361,6 +390,9 @@ class MainWindow(QMainWindow):
         self.redo_action.setText(f"&Redo {timeline.redo_text}".rstrip())
         self.undo_action.setToolTip(f"Undo {timeline.undo_text} (Ctrl+Z)" if timeline.can_undo else "Nothing to undo")
         self.redo_action.setToolTip(f"Redo {timeline.redo_text} (Ctrl+Y)" if timeline.can_redo else "Nothing to redo")
+
+    def manage_brands(self) -> None:
+        BrandManagerDialog(self.context.brands, self).exec()
 
     # ----------------------------------------------------------- other actions
     def reset_layout(self) -> None:

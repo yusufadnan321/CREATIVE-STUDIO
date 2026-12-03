@@ -35,22 +35,21 @@ def test_title_menus_and_status(window):
     assert win.ffmpeg_status.text() == "FFmpeg: not checked"
 
 
-def test_placeholders_are_clearly_labelled(window):
+def test_all_docks_are_real_panels(window):
     win = window()
     assert win.centralWidget().objectName() == "previewPanel"   # real since Phase 3
     docks = win.findChildren(QDockWidget)
     assert {d.windowTitle() for d in docks} == {"Media Library", "Properties", "Timeline"}
-    real = {"mediaLibraryDock", "timelineDock"}                  # Phase 2 and Phase 3
+    assert win.docks["propertiesDock"].widget().objectName() == "propertiesPanel"   # real since Phase 5
     for dock in docks:
-        if dock.objectName() not in real:
-            assert NOT_IMPLEMENTED in dock.widget().text()
-            assert "Phase 5" in dock.widget().text()
+        assert NOT_IMPLEMENTED not in getattr(dock.widget(), "text", lambda: "")()
 
 
 def test_dock_areas(window):
     win = window()
     assert win.dockWidgetArea(win.docks["mediaLibraryDock"]) == Qt.DockWidgetArea.LeftDockWidgetArea
     assert win.dockWidgetArea(win.docks["timelineDock"]) == Qt.DockWidgetArea.BottomDockWidgetArea
+    assert win.dockWidgetArea(win.docks["propertiesDock"]) == Qt.DockWidgetArea.RightDockWidgetArea
 
 
 def test_reset_layout_shows_hidden_docks(window):

@@ -14,7 +14,7 @@ from __future__ import annotations
 import logging
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QKeySequence, QPixmap, QShortcut
+from PySide6.QtGui import QImage, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from creative_studio.app.context import AppContext
@@ -193,6 +193,15 @@ class PreviewPanel(QWidget):
         if self._source_item() is not None and self._source_item().media_type is MediaType.IMAGE:
             return 0.0, self._image_duration
         return self._in, self._out
+
+    @property
+    def timeline_position(self) -> float:
+        """The playhead position on the timeline (seconds)."""
+        return self.engine.position if self._mode == MODE_TIMELINE else self._positions[MODE_TIMELINE]
+
+    def timeline_frame(self) -> QImage | None:
+        """The frame on screen, if the preview is currently showing the timeline."""
+        return self.view.current_image() if self._mode == MODE_TIMELINE else None
 
     def _source_item(self) -> MediaItem | None:
         return self.context.timeline.media(self._source_id) if self._source_id else None

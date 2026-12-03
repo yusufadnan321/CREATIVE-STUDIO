@@ -2,6 +2,62 @@
 
 All notable changes are recorded here, grouped by phase.
 
+## Phase 5 — Text, graphics, branding & audio (2026-12-03)
+
+### Added
+- `core/overlays.py`: `Overlay` (text, image, shape), `TextStyle`, built-in Title /
+  Subtitle / Caption / Lower third styles, anchors and safe margin, Bengali detection.
+- `core/audio.py`: `MusicClip`, `AudioMix`, volume limits; `Clip.volume`.
+- `core/brand.py`: `BrandProfile` (name, logo, colour roles, heading/body font) and
+  brand-adapted styles.
+- Timeline `overlays`, `music`, `mix`; commands `AddItem`, `RemoveItems`,
+  `ReplaceItems`, `SetClipVolume`, `SetAudioMix`.
+- `graphics/overlay_renderer.py`: Qt rasterizer (HarfBuzz-shaped text outlines, Bangla
+  font fallback, outline/shadow/panel, images, shapes, preview composer).
+- `media/render_layers.py`: overlay compositing and music mixing for the render graph.
+- `storage/library_files.py` (`BrandStore` with logo copies, `StyleStore`);
+  `AppPaths.brands_dir` / `styles_file`.
+- `services/brand_service.py`; `TimelineService` overlay/music/volume/mix methods;
+  `ProjectService.set_brand()`; `AppContext.brands`.
+- UI: `ui/overlay_controller.py`, `ui/dialogs/overlay_dialog.py`,
+  `ui/dialogs/music_dialog.py`, `ui/dialogs/brand_dialog.py`,
+  `ui/panels/properties_panel.py`, `ui/widgets/color_button.py`; overlay and music lanes
+  in the timeline; Add Text/Logo/Image/Shape/Music toolbar row and Edit-menu actions;
+  Tools → Brand Profiles…; `PreviewPanel.timeline_position` / `timeline_frame()`.
+- Tests: `test_layers_model`, `test_brands_and_layers_service`, `test_render_layers`,
+  `test_overlay_rendering`, `test_layers_ui`, `test_layers_real` (real renders: Bangla
+  text, logo placement, music placement/volume/fades, mixing). Total 418 tests.
+- `docs/MANUAL_TESTS.md`: Phase 5 checklist.
+
+### Changed
+- Project format **schema version 4** (overlays, music, audio mix, clip volume, brand
+  choice); v3 projects are migrated on open.
+- The Properties dock is a real panel (was a placeholder); no placeholder docks remain.
+- The timeline's **Edit…** button (was "Edit Clip…") also edits overlays and music;
+  **Remove**/Delete removes any selected item; clip-only actions use selected clips only.
+- The render graph applies per-clip volume and the video-sound level, composites
+  overlays and mixes music; missing music files block a render like missing clips.
+- Roadmap renumbered to match the user's Phase 5 brief (see `PROJECT_PLAN.md` §6):
+  6 Transitions, motion & layer preview; 7 Advanced audio; 8 Performance; 9 Templates;
+  10 Integration framework; … 15 Extensions.
+- `PROJECT_RULES.md`: no bundled/automatic content (music, fonts, images), brand
+  profiles optional and per project, script coverage for text, copies of user-chosen
+  library files.
+
+### Decisions
+- Text is drawn by Qt (HarfBuzz shaping) into PNGs and composited by FFmpeg instead of
+  FFmpeg `drawtext`, which does not shape Bangla conjuncts reliably and would need user
+  text in filter strings.
+- Overlays store their own concrete fonts/colours/logo path, so a project renders the
+  same even if its brand profile is changed or deleted.
+- Music is mixed without normalisation (`amix normalize=0`) so volume settings mean what
+  they say; a limiter only prevents clipping. Ducking/loudness normalisation are later.
+- The preview monitor stays a lightweight video-track preview in this phase; Preview
+  Render is the exact check.
+
+### Dependencies
+- None added.
+
 ## Phase 4 — Video editing & rendering engine (2026-12-03)
 
 ### Added

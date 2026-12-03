@@ -5,11 +5,13 @@ finished creative outputs — promotional videos, social reels/shorts, product a
 educational clips and personal projects. Local-first, non-destructive, with optional
 AI assistance that you control.
 
-> **Status:** Phase 4 complete. You can create projects, import and organise media,
+> **Status:** Phase 5 complete. You can create projects, import and organise media,
 > preview and trim videos, arrange clips and photos on a timeline with cuts and
-> crossfades, choose a vertical/horizontal/square output format, and **export a finished
-> H.264 MP4** (or a quick low-quality preview render). Text overlays, more transition
-> types and audio tracks come later. See `IMPLEMENTATION_STATUS.md` and `PROJECT_PLAN.md`.
+> crossfades, add **text (Bangla and English), logos, images and shapes**, add
+> **background music** mixed with the video's own sound, keep reusable **brand
+> profiles** and text styles, choose a vertical/horizontal/square output format, and
+> **export a finished H.264 MP4** (or a quick low-quality preview render). See
+> `IMPLEMENTATION_STATUS.md` and `PROJECT_PLAN.md`.
 
 ## Requirements
 
@@ -108,15 +110,15 @@ A warning appears when the drive holding the project has less than 2 GB free
 |---|---|
 | Add media | Drag items from the library onto the timeline (drop where you want them), right-click → **Add to Timeline**, **Add Selected Media**, or **Edit → Add Selected Media to Timeline** (Ctrl+T) |
 | Reorder | Drag a clip left/right, or **◀ Move** / **Move ▶** (Alt+←/→) |
-| Trim an existing clip | Double-click it (or **Edit Clip…** / Enter) → change In/Out in the preview → **Update Clip** |
+| Trim an existing clip | Double-click it (or **Edit…** / Enter) → change In/Out in the preview → **Update Clip** |
 | Remove | Select and press **Delete** (Ctrl+click selects several). The media stays in the library |
 | Undo / Redo | **Ctrl+Z** / **Ctrl+Y** (also in the Edit menu and the timeline toolbar) |
 | Zoom | Zoom slider, **Fit** |
 
 The timeline is saved in `project.json` and restored when the project is opened. Undo
 history covers timeline edits in the current session; it is cleared when another project
-is opened. Audio files can be previewed but not yet placed on the timeline (audio tracks
-are a later phase). Removing a library item that is used on the timeline asks first and
+is opened. Audio files go on the music lane (see *Text, graphics, branding and audio*
+below), not on the video track. Removing a library item that is used on the timeline asks first and
 removes its clips too (this cannot be undone).
 
 **How preview works (lightweight by design):** FFmpeg decodes frames already scaled down
@@ -177,6 +179,52 @@ its destination, so a failed or cancelled export never leaves a half-written fil
 export can never be saved over one of the project's original media files. Free disk
 space is checked before rendering starts.
 
+## Text, graphics, branding and audio
+
+Below the video track the timeline has two lanes: **Overlays** (text, logos, images,
+shapes) and **Music**. Items that overlap in time are stacked in rows. Click an item to
+select it, double-click (or **Edit…**) to change it, **Delete** to remove it. All of it
+is undoable and saved with the project.
+
+| To… | Do this |
+|---|---|
+| Add text | **Add Text** (or Edit → Add Text, Ctrl+Shift+T). The arrow next to it lists the styles: **Title**, **Subtitle**, **Caption**, **Lower third** and your own saved styles. New text starts at the playhead |
+| Style text | In the text editor: font, size, bold/italic, colour, alignment, outline, shadow, a background panel (colour, opacity, padding, rounded corners) and the wrap width. **Save Style…** keeps the look as a reusable named style |
+| Bangla text | Type or paste it — Bangla and English can be mixed in one line. If the chosen font has no Bangla letters, the editor says so and the Bangla part is drawn with an installed Bangla font (Nirmala UI on Windows 10/11) |
+| Position | Nine standard positions (inside a 5 % safe margin) plus exact X/Y percentages |
+| Timing | Start, duration (**Whole video** button), fade in/out, opacity |
+| Add a logo | **Add Logo** uses the project brand's logo; without one you choose an image. Transparent PNGs keep their transparency. Logos start at the top-right for the whole video |
+| Add an image | **Add Image…** — any PNG, JPEG, WebP or BMP, sized as a percentage of the frame width |
+| Add a shape | **Add Shape** — a full-width bar at the bottom (handy behind subtitles); the arrow offers a rectangle or an ellipse. Colour, size, rounded corners, opacity |
+| Add music | **Add Music…** (Ctrl+M) — choose an audio file from the Media Library, where it starts on the timeline, which part of the file (from/to), volume (0–200 %) and fade in/out. **Fit to video** uses as much music as fits |
+| Change a clip's own sound | Select the clip → **Properties**: volume 0–200 % or **Mute** |
+| Balance music and video sound | Select nothing → **Properties → Audio mix**: *Video sound* and *Music* levels |
+
+The overlay editor shows a live preview in the project's output shape, drawn by the same
+code as the export, on top of a still from the video.
+
+**Brand profiles** (Tools → Brand Profiles…): create as many as you like — name, logo,
+five colours (primary for titles, secondary for panels and shapes, accent, text,
+background) and a heading and a body font. Profiles are shared by all projects; each
+project uses one brand or **none** (Properties → Brand). With a brand chosen, the text
+styles, new shapes and **Add Logo** use its fonts, colours and logo; **Apply Brand to
+Text** restyles existing text (undoable). Changing or deleting a brand never changes
+existing overlays by itself. The logo is copied into the app's brand folder; your
+original file is not touched.
+
+**Music and rights:** the app contains no music and never adds any by itself. Only use
+audio you have the right to use.
+
+How it is exported: text and graphics are drawn by Qt into transparent PNG images in the
+render's working folder (this gives correct shaping of Bangla conjuncts and any
+installed font) and composited by FFmpeg at their exact time and position, with fades.
+Music is cut to its part, resampled, given its volume and fades, placed at its start and
+mixed with the video's own sound without automatic level changes (a limiter only
+catches peaks). Everything is cut at the end of the video.
+
+*The preview monitor plays the video track only — no overlays, music or volume changes.
+Use **File → Preview Render** to see and hear the complete result.*
+
 ## Launch
 
 ```powershell
@@ -213,7 +261,9 @@ Tests never touch your real settings or logs: each test uses a temporary
 | Projects | Folders you choose; default `Documents\Creative Studio Projects` |
 | Thumbnails, preview renders and other generated data | `<project>\cache\` — Tools → Clean Project Cache |
 | Exported videos | `<project>\exports\` by default, or wherever you choose |
-| API keys (from Phase 9) | Windows Credential Manager only — never in files |
+| Brand profiles and their logo copies | `%APPDATA%\CreativeStudio\brands\` |
+| Saved text styles | `%APPDATA%\CreativeStudio\text_styles.json` |
+| API keys (from Phase 10) | Windows Credential Manager only — never in files |
 
 Set `CREATIVE_STUDIO_HOME` to keep all of the above (except projects) in one folder.
 Original media files are never modified.

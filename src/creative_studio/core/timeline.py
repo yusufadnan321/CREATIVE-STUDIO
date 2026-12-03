@@ -9,6 +9,10 @@ goes over to the *next* clip: a cut, or a crossfade of a few seconds during whic
 two clips overlap. Positions on the timeline are derived from the order, the clip
 durations and the crossfades, never stored.
 
+Besides the video track the timeline holds overlays (text, images, shapes — see
+:mod:`core.overlays`), background music clips and the audio mix (see :mod:`core.audio`).
+Each video clip has a volume for its own sound.
+
 Pure data + logic: no Qt, no I/O. All edits that should be undoable go through
 :mod:`creative_studio.core.commands`.
 """
@@ -19,7 +23,9 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
+from creative_studio.core.audio import AudioMix, MusicClip, clamp_volume
 from creative_studio.core.media import MediaItem, MediaType
+from creative_studio.core.overlays import Overlay
 
 MIN_CLIP_DURATION = 0.1          # seconds; shorter clips are not useful and hard to see
 DEFAULT_IMAGE_DURATION = 3.0     # seconds a still image is shown when first added
@@ -44,6 +50,7 @@ class Clip:
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
     transition: str = TRANSITION_CUT                         # into the next clip
     transition_duration: float = DEFAULT_TRANSITION_DURATION  # used for crossfades
+    volume: float = 1.0                                      # gain for the clip's own sound
 
     @property
     def duration(self) -> float:
@@ -52,7 +59,8 @@ class Clip:
     def to_dict(self) -> dict[str, Any]:
         return {"id": self.id, "media_id": self.media_id,
                 "start": round(self.start, 6), "end": round(self.end, 6),
-                "transition": self.transition, "transition_duration": round(self.transition_duration, 3)}
+                "transition": self.transition, "transition_duration": round(self.transition_duration, 3),
+                "volume": self.volume}
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Clip:
@@ -64,7 +72,8 @@ class Clip:
             raise ValueError(f"unknown transition {transition!r}")
         duration = clamp_transition(float(data.get("transition_duration", DEFAULT_TRANSITION_DURATION)))
         return cls(id=str(data["id"]), media_id=str(data["media_id"]), start=start, end=end,
-                   transition=transition, transition_duration=duration)
+                   transition=transition, transition_duration=duration,
+                   volume=clamp_volume(data.get("volume", 1.0)))
 
 
 def clamp_transition(seconds: float) -> float:
@@ -105,9 +114,15 @@ def check_media_for_timeline(item: MediaItem) -> None:
         raise TimelineError(f"{item.filename}: {item.media_type.label} cannot be placed on the video track")
 
 
+ITEM_LISTS = ("overlays", "music")    # names of the secondary item lists
+
+
 @dataclass
 class Timeline:
     clips: list[Clip] = field(default_factory=list)
+    overlays: list[Overlay] = field(default_factory=list)   # drawn in list order (last on top)
+    music: list[MusicClip] = field(default_factory=list)
+    mix: AudioMix = field(default_factory=AudioMix)
 
     # ------------------------------------------------------------ queries
     @property
@@ -166,7 +181,7 @@ class Timeline:
         return index, max(0.0, position - self.positions()[index])
 
     def media_ids(self) -> set[str]:
-        return {c.media_id for c in self.clips}
+        return {c.media_id for c in self.clips} | {m.media_id for m in self.music}
 
     # ---------------------------------------------------------- mutations
     # Low-level operations used by commands; they validate and raise TimelineError.
@@ -223,9 +238,59 @@ class Timeline:
         clip.transition, clip.transition_duration = kind, clamp_transition(duration)
         return old
 
+    def set_volume(self, clip_id: str, volume: float) -> float:
+        """Change a clip's sound volume. Returns the previous volume."""
+        clip = self.find(clip_id)
+        if clip is None:
+            raise TimelineError(f"no clip {clip_id}")
+        old, clip.volume = clip.volume, clamp_volume(volume)
+        return old
+
+    # ------------------------------------------ overlays and music clips
+    # ``kind`` is "overlays" or "music"; items are identified by id.
+    def items(self, kind: str) -> list:
+        if kind not in ITEM_LISTS:
+            raise TimelineError(f"unknown item list {kind}")
+        return getattr(self, kind)
+
+    def find_item(self, kind: str, item_id: str):
+        return next((i for i in self.items(kind) if i.id == item_id), None)
+
+    def add_item(self, kind: str, item, index: int | None = None) -> None:
+        items = self.items(kind)
+        if any(i.id == item.id for i in items):
+            raise TimelineError("item already on the timeline")
+        items.insert(len(items) if index is None else max(0, min(index, len(items))), item)
+
+    def remove_items(self, kind: str, item_ids: list[str]) -> list[tuple[int, Any]]:
+        items = self.items(kind)
+        wanted = set(item_ids)
+        removed = [(i, item) for i, item in enumerate(items) if item.id in wanted]
+        if len(removed) != len(wanted):
+            raise TimelineError("unknown item id")
+        items[:] = [item for item in items if item.id not in wanted]
+        return removed
+
+    def restore_items(self, kind: str, removed: list[tuple[int, Any]]) -> None:
+        items = self.items(kind)
+        for index, item in sorted(removed, key=lambda pair: pair[0]):
+            items.insert(index, item)
+
+    def replace_item(self, kind: str, item):
+        """Swap in an edited copy (same id). Returns the previous version."""
+        items = self.items(kind)
+        for index, existing in enumerate(items):
+            if existing.id == item.id:
+                items[index] = item
+                return existing
+        raise TimelineError(f"no item {item.id}")
+
     # ------------------------------------------------------ serialization
     def to_dict(self) -> dict[str, Any]:
-        return {"clips": [c.to_dict() for c in self.clips]}
+        return {"clips": [c.to_dict() for c in self.clips],
+                "overlays": [o.to_dict() for o in self.overlays],
+                "music": [m.to_dict() for m in self.music],
+                "mix": self.mix.to_dict()}
 
     @classmethod
     def from_dict(cls, data: Any) -> Timeline:
@@ -234,6 +299,9 @@ class Timeline:
         if not isinstance(data, dict):
             raise ValueError("timeline must be an object")
         clips = [Clip.from_dict(c) for c in data.get("clips", [])]
-        if len({c.id for c in clips}) != len(clips):
-            raise ValueError("duplicate clip ids in timeline")
-        return cls(clips=clips)
+        overlays = [Overlay.from_dict(o) for o in data.get("overlays", [])]
+        music = [MusicClip.from_dict(m) for m in data.get("music", [])]
+        ids = [c.id for c in clips] + [o.id for o in overlays] + [m.id for m in music]
+        if len(set(ids)) != len(ids):
+            raise ValueError("duplicate ids in timeline")
+        return cls(clips=clips, overlays=overlays, music=music, mix=AudioMix.from_dict(data.get("mix")))

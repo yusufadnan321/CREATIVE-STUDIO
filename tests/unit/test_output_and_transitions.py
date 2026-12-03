@@ -120,7 +120,7 @@ def test_v2_project_migrates_to_v3_with_default_settings():
     project = Project.from_dict(data)
     assert project.settings == ProjectSettings()
     assert project.timeline.clips[0].transition == TRANSITION_CUT
-    assert project.to_dict()["schema_version"] == 3
+    assert project.to_dict()["schema_version"] == 4
 
 
 def test_settings_survive_save_and_load():

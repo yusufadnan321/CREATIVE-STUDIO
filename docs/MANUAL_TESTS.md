@@ -93,3 +93,22 @@ Use a project with a few of **your own** phone videos, a photo and an MP3.
 | 4.10 | Rename an original used on the timeline, re-check media, Export | Export refused with the missing file name; nothing rendered | ✅ unit-tested (assistant); ☐ optional |
 | 4.11 | Close the app while rendering | Asked whether to cancel the render; No keeps the app open | ✅ UI test (assistant); ☐ optional |
 | 4.12 | On a PC with a working NVIDIA/Intel/AMD encoder: Re-check encoders, export with it | Encoder listed; export plays correctly | ☐ **not possible on the reference PC** |
+
+## Phase 5 — Text, graphics, branding & audio
+
+| # | Step | Expected | Result |
+|---|---|---|---|
+| 5.1 | Tools → Brand Profiles… → New…: name, logo (transparent PNG), colours, heading/body font → Save → Use in This Project | Brand listed with "(this project)"; logo copied (original untouched); Properties → Brand shows it | ✅ 2026-12-03 scripted real app + screenshots (assistant); ☐ user check |
+| 5.2 | Add Text ▾ → Add Title, type Bangla text (e.g. আমার সোনার বাংলা) | Preview shows correctly joined letters (conjuncts, vowel signs); if the font has no Bangla, the editor names the fallback font | ✅ scripted + screenshot (assistant); ☐ **user check that the Bangla looks right to a reader** |
+| 5.3 | In the text editor change font, size, colour, alignment, outline, shadow, panel; Save Style… "Promo" | Preview updates live; "Add Promo" appears under Add Text ▾ | ✅ UI tests (assistant); ☐ user check |
+| 5.4 | Add Logo, Add Image… (transparent PNG), Add Shape (bar) | Logo top-right for the whole video; transparency kept; bar at the bottom; each on the Overlays lane (stacked when overlapping) | ✅ scripted + screenshot (assistant); ☐ user check |
+| 5.5 | Click an overlay on the lane, Properties → Edit…; change start/duration/position; Delete; Ctrl+Z | Changes applied; Delete removes it; Undo restores it | ✅ UI tests (assistant); ☐ user check |
+| 5.6 | Add Music…: choose an audio file, start, from/to, volume 80 %, fades | Music item on the Music lane; summary shows its time range | ✅ scripted (assistant); ☐ user check |
+| 5.7 | Select a video clip → Properties: volume 40 %, then Mute | Volume stored; Mute sets 0; Ctrl+Z restores | ✅ UI tests (assistant); ☐ user check |
+| 5.8 | Select nothing → Properties → Audio mix: Video sound 50 %, Music 100 % → Export | Export succeeds | ✅ scripted, 7.5 s vertical video in ~7 s (assistant); ☐ user check |
+| 5.9 | **Watch the export** on a PC player and a phone | Text sharp and correctly shaped (Bangla + English), shown only in its time window with fades; logo and bar where placed | ☐ **pending user check — the assistant only checked frames** |
+| 5.10 | **Listen to the export** | Music starts/ends where placed, fades in/out, balance with the video sound as set; no distortion | ☐ **pending user check — the assistant only measured levels** |
+| 5.11 | Choose another brand (or "No brand") in Properties, Apply Brand to Text | New text uses the new brand's fonts/colours; Apply restyles existing text; Undo reverts; switching brands alone changes nothing existing | ✅ UI tests (assistant); ☐ user check |
+| 5.12 | Delete a brand in use | Project's brand becomes "No brand"; existing overlays unchanged | ✅ UI test (assistant); ☐ optional |
+| 5.13 | Save, close and reopen the project | Overlays, music, mix and brand choice restored | ✅ scripted (assistant); ☐ user check |
+| 5.14 | Rename the music file, re-check media, Export | Export refused naming the missing music file | ✅ unit-tested (assistant); ☐ optional |

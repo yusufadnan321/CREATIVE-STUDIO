@@ -1,1 +1,1 @@
-"""Reusable templates and brand profiles. Populated in Phase 8."""
+"""Reusable project templates. Populated in Phase 9 (brand profiles live in core.brand since Phase 5)."""

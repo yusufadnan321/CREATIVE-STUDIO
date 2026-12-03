@@ -135,11 +135,12 @@ d:\video editing\                  (project root)
 │       ├── __main__.py            # `python -m creative_studio`
 │       ├── app/                   # bootstrap, AppContext (service wiring), logging, exception hooks
 │       ├── core/                  # models, recipe, commands, serialization (no Qt)
-│       ├── media/                 # ffmpeg locator, probe, thumbnails, render, encoders
+│       ├── media/                 # ffmpeg locator, probe, thumbnails, render (+ render_layers), encoders
+│       ├── graphics/              # overlay rasterizer (QtGui only: text shaping, logos, shapes → PNG)
 │       ├── services/              # project, media library, render, jobs, ai service
 │       ├── ai/                    # base interface, registry, consent, adapters/
-│       ├── storage/               # paths, settings, credentials, cache, db
-│       ├── templates/             # template + brand profile loading (later)
+│       ├── storage/               # paths, settings, brand/style libraries, credentials, cache, db
+│       ├── templates/             # project templates (later)
 │       ├── ui/                    # main_window, signals (thread→Qt bridge), panels/, dialogs/, widgets/
 │       └── resources/             # icons, default styles, built-in templates
 ├── tests/
@@ -152,14 +153,16 @@ d:\video editing\                  (project root)
 
 User data lives **outside** the source tree:
 
-- App settings: `%APPDATA%\CreativeStudio\settings.json`
+- App settings: `%APPDATA%\CreativeStudio\settings.json`; brand profiles (with copies of
+  their logos) in `%APPDATA%\CreativeStudio\brands\`; saved text styles in
+  `%APPDATA%\CreativeStudio\text_styles.json`
 - Default caches (thumbnails, proxies, temp): `%LOCALAPPDATA%\CreativeStudio\cache\`
   — user can move to any drive (e.g. D:)
 - Projects: wherever the user chooses. A project is a folder:
 
 ```
 MyProject\
-├── project.json        # media references, categories, timeline, output settings — no secrets
+├── project.json        # media references, categories, timeline (clips, overlays, music, mix), output settings, brand choice — no secrets
 ├── project.json.bak    # previous save
 ├── cache\              # generated data only (thumbnails, previews\, render_tmp\; later proxies) — safe to clean
 ├── exports\            # default export location
@@ -182,41 +185,48 @@ before the next phase begins.
 | 2 | Media import & management | **(complete)** Minimal projects (new/open/recent/save/close, unsaved-changes prompt, `project.json` with schema version + backup); import files/folders/drag-drop; FFprobe inspection; thumbnails in the project cache; grid + list library with search, type/category filters, sorting; categories; remove references; missing/changed detection, automatic relocation, relink file / find missing in folder; cache cleanup; low-disk warnings |
 | 3 | Preview, trimming & timeline | **(complete)** Lightweight FFmpeg-based preview (play/pause/seek/frame-step, preview size, volume), source monitor with In/Out trimming and image durations, single-track timeline (add, drag-reorder, remove, drop from library, edit clip range), timeline playback across cuts, command-based undo/redo, timeline saved in `project.json` (schema v2 with migration) |
 | 4 | Video editing & rendering engine | **(complete)** Output profiles (9:16, 16:9, 1:1, 4:5, custom size, frame rate, Fit/Fill) in Project Settings; cut and crossfade transitions; timeline → FFmpeg render (trims, mixed video/images, configurable image duration, scale/pad/crop, silence for silent clips, `xfade`/`acrossfade`); H.264/AAC MP4 with libx264 by default and detected hardware encoders optional; quality presets; low-quality preview render; progress, cancel, error display; working files separate; FFprobe verification; never overwrite without approval; project schema v3 |
-| 5 | Text, more transitions & Properties | Text overlays (Qt-rendered PNG for full Unicode shaping), position/timing/style, simple animations, logo/watermark overlays, more `xfade` transition types, fade from/to black; Properties panel; overlay track; preview monitor shows the output frame |
-| 6 | Audio | Audio tracks (background music, voice-over), per-clip volume, fades, ducking, loudness normalization (EBU R128) |
-| 7 | Performance | Proxy generation for heavy footage, low-res preview renders, cache size limits, render queue |
-| 8 | Templates & brand profiles | Reusable brand profiles (logo, colours, fonts, intro/outro), project templates, template gallery, import/export |
-| 9 | Integration framework | Provider interface, adapters (OpenAI, Gemini, Anthropic, OpenAI-compatible, a speech-to-text service), keyring credential storage, test-connection, per-task provider selection, consent dialog, usage limits, offline/failed-provider handling |
-| 10 | Local analysis | OpenCV scene detection, blur/brightness/shake scoring, best-frame selection, silence detection — all local |
-| 11 | AI-assisted workflows | AI proposals as recipe diffs (shot ordering, captions, scripts, titles), transcription → captions, accept/reject/revise UI, preview before export |
-| 12 | Version history | Project snapshots, compare/restore, revision requests |
-| 13 | Packaging | PyInstaller build, FFmpeg bundling decision (licence review), installer, first-run setup |
-| 14 | Extensions | Extension/plugin mechanism for new workflows, templates and providers |
+| 5 | Text, graphics, branding & audio | **(complete)** Text overlays rendered by Qt to transparent PNGs (HarfBuzz shaping: Bangla conjuncts, mixed Bangla/English, automatic Bangla font fallback), font/size/colour/alignment/outline/shadow/background panel/wrap, 9-point + exact positioning, start/duration/fades/opacity; built-in Title/Subtitle/Caption/Lower-third styles and user-saved reusable styles; logos and transparent PNG images; shapes (bar, rectangle, ellipse); background music (trim, start, volume, fades) mixed with the original sound; per-clip volume/mute; audio mix (video sound vs. music); brand profiles (name, logo copy, 5 colours, heading/body font) shared by all projects, chosen per project or none, "Apply Brand to Text"; Properties panel; overlay and music lanes; FFmpeg compositing (`overlay`, alpha fades) and mixing (`amix`, `adelay`, `afade`, limiter); project schema v4 |
+| 6 | Transitions, motion & layer preview | More `xfade` transition types, fade from/to black at the start/end, simple overlay motion (slide/pop/zoom in), the preview monitor in the output frame showing overlays and playing music and volume changes, drag overlays on the preview, drag/trim overlay and music items on the timeline |
+| 7 | Advanced audio | Voice-over lane (import; recording if feasible), automatic ducking of music under voice/original speech, loudness normalisation (EBU R128) on export, waveforms on the music lane |
+| 8 | Performance | Proxy generation for heavy footage, cache size limits, render queue, chunked rendering for very long timelines |
+| 9 | Templates | Project templates (layout, styles, intro/outro), template gallery, import/export of templates and brand profiles |
+| 10 | Integration framework | Provider interface, adapters (OpenAI, Gemini, Anthropic, OpenAI-compatible, a speech-to-text service), keyring credential storage, test-connection, per-task provider selection, consent dialog, usage limits, offline/failed-provider handling |
+| 11 | Local analysis | OpenCV scene detection, blur/brightness/shake scoring, best-frame selection, silence detection — all local |
+| 12 | AI-assisted workflows | AI proposals as recipe diffs (shot ordering, captions, scripts, titles), transcription → captions, accept/reject/revise UI, preview before export |
+| 13 | Version history | Project snapshots, compare/restore, revision requests |
+| 14 | Packaging | PyInstaller build, FFmpeg bundling decision (licence review), installer, first-run setup |
+| 15 | Extensions | Extension/plugin mechanism for new workflows, templates and providers |
 
 Phases may be split further when a phase proves too large; scope changes are recorded
 in this file and in `CHANGELOG.md`. The user may redefine a phase's scope; the roadmap is
 then re-numbered to match (done at Phase 2, which combined minimal projects with media
 import, and at Phase 3, which combined preview/trimming with the timeline and undo/redo;
 output profiles moved to Phase 4 together with rendering, where they are first needed;
-Phase 4 also took the cut/crossfade transitions the user asked for, so Phase 5 keeps the
-remaining transition types).
+Phase 4 also took the cut/crossfade transitions the user asked for; Phase 5 — as the user
+defined it — combined text/graphics, brand profiles and background music/mixing, so the
+former "Audio" phase keeps only the advanced audio work, the former "Templates & brand
+profiles" phase keeps templates, and the remaining transitions and overlay animation
+moved to Phase 6).
 
-## 7. Phase 5 proposal (awaiting user instructions and approval)
+## 7. Phase 6 proposal (awaiting user instructions and approval)
 
-Suggested scope — Text, more transitions & Properties (building on the Phase 4 renderer):
+Suggested scope — Transitions, motion & layer preview (building on the Phase 5 layers):
 
-1. **Text overlays** on an overlay track: text, font, size, colour, outline/shadow,
-   background box, position (9-point grid + offset), start/duration. Rendered by Qt to
-   transparent PNGs (full Unicode shaping, any installed font, right-to-left scripts) and
-   composited by FFmpeg with `overlay` — no text or paths inside filter strings.
-2. **Logo/watermark overlay** (user's image, position, size, opacity, whole video or
-   time range).
-3. **Simple animations**: fade in/out, slide in for overlays.
-4. **More transitions**: fade through black, wipe/slide variants from `xfade`; fade in at
-   the start / fade out at the end of the video.
-5. **Properties panel** (right dock): edit the selected clip (In/Out, image duration,
-   transition) or overlay numerically.
-6. **Preview monitor in the output frame** (Fit/Fill as exported) with overlays drawn
-   approximately; Preview Render stays the exact check.
-7. Project schema v4 with migration; tests: overlay layout/PNG generation (unit), real
-   renders with text in several scripts checked by frame sampling (integration), UI tests.
+1. **More transitions** between clips from FFmpeg `xfade`: fade through black/white,
+   wipes, slides, circle open/close, dissolve — chosen per clip like the crossfade, with
+   the same overlap rules and undo.
+2. **Fade from/to black** at the start and end of the video (picture and sound).
+3. **Overlay motion**: simple entrance/exit animations for text, logos and shapes
+   (slide in from an edge, pop/scale, zoom) as time-based FFmpeg expressions on the
+   overlay position/size — the text itself stays a Qt-drawn image.
+4. **Layer preview**: the preview monitor shows the project's output frame (Fit/Fill as
+   exported) with overlays drawn on top, and plays music with the mix and per-clip
+   volume applied, so the result can be checked without a Preview Render.
+5. **Direct manipulation**: drag an overlay on the preview to move it; drag overlay and
+   music items on their lanes to change start time; drag their edges to change duration.
+6. Tests: transition graph and timing (unit), real renders sampled at transition and
+   animation frames (integration), preview compositing and dragging (UI). Project schema
+   v5 with migration if new fields are needed.
+
+Not included (later phases): voice-over and ducking (Phase 7), proxies and render queue
+(Phase 8), templates (Phase 9), any AI/cloud feature (Phase 10+).

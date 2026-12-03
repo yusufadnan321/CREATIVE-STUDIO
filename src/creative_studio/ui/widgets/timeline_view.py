@@ -7,6 +7,10 @@ Interaction:
 * drop media from the library to insert it at the drop position;
 * double-click a clip to edit its In/Out in the preview; Delete removes the selection.
 
+Below the video track are two lanes: overlays (text, logos, shapes) and music. Their
+items are shown at their timeline position; items that overlap in time are stacked in
+rows (the lane grows, up to MAX_LANE_ROWS rows). Click selects, double-click edits.
+
 The widget only *requests* edits through signals; the panel applies them via
 ``TimelineService`` so they are undoable.
 """
@@ -44,6 +48,12 @@ TRACK_TOP = 28
 TRACK_HEIGHT = 66
 LEFT_PAD = 10
 END_ROOM = 160            # empty space after the last clip (drop target)
+LANE_HEIGHT = 22              # one row of a lane
+LANE_GAP = 4
+MAX_LANE_ROWS = 5
+OVERLAY_TOP = TRACK_TOP + TRACK_HEIGHT + 6
+LANE_OVERLAY, LANE_MUSIC = "overlay", "music"
+_LANE_COLORS = {LANE_OVERLAY: QColor("#8a6d1f"), LANE_MUSIC: QColor("#5b3f86")}
 MIN_PPS, MAX_PPS = 2.0, 400.0
 DEFAULT_PPS = 40.0
 
@@ -71,6 +81,32 @@ class ClipView:
     overlap_next: float = 0.0  # seconds of crossfade into the next clip (0 = cut)
 
 
+def pack_rows(items: list[LaneItem]) -> dict[str, int]:
+    """Row per item so that items overlapping in time never share a row (greedy, by
+    start time). Rows beyond MAX_LANE_ROWS share the last row."""
+    ends: list[float] = []
+    rows: dict[str, int] = {}
+    for item in sorted(items, key=lambda i: (i.start, -i.duration)):
+        row = next((r for r, end in enumerate(ends) if end <= item.start + 1e-6), len(ends))
+        if row == len(ends):
+            ends.append(0.0)
+        ends[row] = item.start + item.duration
+        rows[item.item_id] = min(row, MAX_LANE_ROWS - 1)
+    return rows
+
+
+@dataclass(frozen=True)
+class LaneItem:
+    """An overlay or music clip drawn in its lane."""
+
+    item_id: str
+    lane: str                 # LANE_OVERLAY or LANE_MUSIC
+    label: str
+    start: float
+    duration: float
+    missing: bool = False
+
+
 def parse_media_ids(data: bytes) -> list[str]:
     return [line for line in data.decode("ascii", "ignore").splitlines() if line.strip()]
 
@@ -89,8 +125,11 @@ class TimelineView(QWidget):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setAcceptDrops(True)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.setFixedHeight(TRACK_TOP + TRACK_HEIGHT + 12)
         self._clips: list[ClipView] = []
+        self._lanes: list[LaneItem] = []
+        self._rows: dict[str, int] = {}
+        self._row_counts = {LANE_OVERLAY: 1, LANE_MUSIC: 1}
+        self.setFixedHeight(self.view_height())
         self._selected: list[str] = []
         self._playhead = 0.0
         self._pps = DEFAULT_PPS
@@ -103,7 +142,7 @@ class TimelineView(QWidget):
     # ================================================================ state
     def set_clips(self, clips: list[ClipView]) -> None:
         self._clips = list(clips)
-        ids = {c.clip_id for c in clips}
+        ids = self._known_ids()
         selected = [c for c in self._selected if c in ids]
         changed = selected != self._selected
         self._selected = selected
@@ -112,18 +151,47 @@ class TimelineView(QWidget):
         if changed:
             self.selection_changed.emit()
 
+    def set_lanes(self, items: list[LaneItem]) -> None:
+        self._lanes = list(items)
+        self._rows = {}
+        for lane in (LANE_OVERLAY, LANE_MUSIC):
+            rows = pack_rows([i for i in items if i.lane == lane])
+            self._rows.update(rows)
+            self._row_counts[lane] = max(1, min(MAX_LANE_ROWS, max(rows.values(), default=0) + 1))
+        self.setFixedHeight(self.view_height())
+        ids = {c.clip_id for c in self._clips} | {i.item_id for i in items}
+        selected = [s for s in self._selected if s in ids]
+        changed = selected != self._selected
+        self._selected = selected
+        self._update_width()
+        self.update()
+        if changed:
+            self.selection_changed.emit()
+
+    def _known_ids(self) -> set[str]:
+        return {c.clip_id for c in self._clips} | {i.item_id for i in self._lanes}
+
+    def lane_items(self) -> list[LaneItem]:
+        return list(self._lanes)
+
+    def selected_clip_ids(self) -> list[str]:
+        clip_ids = {c.clip_id for c in self._clips}
+        return [s for s in self._selected if s in clip_ids]
+
     def clips(self) -> list[ClipView]:
         return list(self._clips)
 
     @property
     def duration(self) -> float:
-        return max((c.start + c.duration for c in self._clips), default=0.0)
+        return max([c.start + c.duration for c in self._clips] + [i.start + i.duration for i in self._lanes],
+                   default=0.0)
 
     def selected_ids(self) -> list[str]:
         return list(self._selected)
 
     def select(self, clip_ids: list[str]) -> None:
-        ids = {c.clip_id for c in self._clips}
+        """Select clips and/or lane items by id (unknown ids are ignored)."""
+        ids = self._known_ids()
         selected = [c for c in clip_ids if c in ids]
         if selected != self._selected:
             self._selected = selected
@@ -161,7 +229,7 @@ class TimelineView(QWidget):
         self.setMinimumWidth(width)
 
     def sizeHint(self) -> QSize:  # noqa: N802
-        return QSize(int(LEFT_PAD + self.duration * self._pps + END_ROOM), TRACK_TOP + TRACK_HEIGHT + 12)
+        return QSize(int(LEFT_PAD + self.duration * self._pps + END_ROOM), self.view_height())
 
     # ============================================================= geometry
     def x_for(self, seconds: float) -> float:
@@ -179,6 +247,24 @@ class TimelineView(QWidget):
         # Inside a crossfade the later (incoming) clip is drawn on top, so it wins.
         return next((c for c in reversed(self._clips) if self.clip_rect(c).contains(pos)), None)
 
+    def lane_top(self, lane: str) -> float:
+        if lane == LANE_OVERLAY:
+            return OVERLAY_TOP
+        return OVERLAY_TOP + self._row_counts[LANE_OVERLAY] * LANE_HEIGHT + LANE_GAP + 2
+
+    def lane_height(self, lane: str) -> float:
+        return self._row_counts[lane] * LANE_HEIGHT
+
+    def view_height(self) -> int:
+        return int(self.lane_top(LANE_MUSIC) + self.lane_height(LANE_MUSIC) + LANE_GAP + 4)
+
+    def lane_rect(self, item: LaneItem) -> QRectF:
+        top = self.lane_top(item.lane) + self._rows.get(item.item_id, 0) * LANE_HEIGHT
+        return QRectF(self.x_for(item.start), top + 1, max(3.0, item.duration * self._pps), LANE_HEIGHT - 2)
+
+    def item_at(self, pos: QPointF) -> LaneItem | None:
+        return next((i for i in reversed(self._lanes) if self.lane_rect(i).contains(pos)), None)
+
     def insert_index_at(self, x: float) -> int:
         """Gap index (0…n) nearest to x: before the first clip whose middle is right of x."""
         for index, clip in enumerate(self._clips):
@@ -195,10 +281,22 @@ class TimelineView(QWidget):
         if event.button() != Qt.MouseButton.LeftButton:
             if event.button() == Qt.MouseButton.RightButton:
                 clip = self.clip_at(event.position())
-                if clip is not None and clip.clip_id not in self._selected:
-                    self.select([clip.clip_id])
+                item = self.item_at(event.position())
+                target = clip.clip_id if clip else item.item_id if item else None
+                if target is not None and target not in self._selected:
+                    self.select([target])
             return
         pos = event.position()
+        item = self.item_at(pos)
+        if item is not None:
+            if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+                ids = [s for s in self._selected if s != item.item_id] if item.item_id in self._selected \
+                    else [*self._selected, item.item_id]
+                self.select(ids)
+            else:
+                self.select([item.item_id])
+            self.seek_requested.emit(self.time_at(pos.x()))
+            return
         clip = self.clip_at(pos)
         if clip is None:
             self._press = ("ruler", pos)
@@ -253,6 +351,10 @@ class TimelineView(QWidget):
             self.move_requested.emit(clip_id, to_index)
 
     def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        item = self.item_at(event.position())
+        if item is not None and event.button() == Qt.MouseButton.LeftButton:
+            self.edit_requested.emit(item.item_id)
+            return
         clip = self.clip_at(event.position())
         if clip is not None and event.button() == Qt.MouseButton.LeftButton:
             self._press = None
@@ -266,7 +368,8 @@ class TimelineView(QWidget):
         elif event.key() in (Qt.Key.Key_Left, Qt.Key.Key_Right) and self._clips and \
                 not event.modifiers() & Qt.KeyboardModifier.AltModifier:
             delta = -1 if event.key() == Qt.Key.Key_Left else 1
-            current = self.index_of(self._selected[-1]) if self._selected else (-1 if delta > 0 else len(self._clips))
+            clip_ids = self.selected_clip_ids()
+            current = self.index_of(clip_ids[-1]) if clip_ids else (-1 if delta > 0 else len(self._clips))
             index = min(max(current + delta, 0), len(self._clips) - 1)
             self.select([self._clips[index].clip_id])
             self.seek_requested.emit(self._clips[index].start)
@@ -277,7 +380,8 @@ class TimelineView(QWidget):
         if self.menu_builder is None:
             return
         menu = QMenu(self)
-        self.menu_builder(menu, list(self._selected) if self.clip_at(QPointF(event.pos())) else [])
+        on_item = self.clip_at(QPointF(event.pos())) or self.item_at(QPointF(event.pos()))
+        self.menu_builder(menu, list(self._selected) if on_item else [])
         if not menu.isEmpty():
             menu.exec(event.globalPos())
 
@@ -322,6 +426,7 @@ class TimelineView(QWidget):
             rect = self.clip_rect(clip)
             if rect.right() >= event.rect().left() - 2 and rect.left() <= event.rect().right() + 2:
                 self._paint_clip(painter, clip, rect)
+        self._paint_lanes(painter)
         for index, clip in enumerate(self._clips[:-1]):
             if clip.overlap_next > 0:
                 self._paint_crossfade(painter, self._clips[index + 1].start, clip.overlap_next)
@@ -337,6 +442,35 @@ class TimelineView(QWidget):
             painter.setPen(QPen(palette.highlight().color(), 1))
             painter.drawRect(self.rect().adjusted(0, 0, -1, -1))
         painter.end()
+
+    def _paint_lanes(self, painter: QPainter) -> None:
+        palette = self.palette()
+        painter.save()
+        font = QFont(painter.font())
+        font.setPointSizeF(max(7.0, font.pointSizeF() - 1))
+        painter.setFont(font)
+        for lane, name, what in ((LANE_OVERLAY, "Overlays", "text, a logo or a shape"),
+                                 (LANE_MUSIC, "Music", "background music")):
+            top = self.lane_top(lane)
+            painter.fillRect(QRectF(0, top - 1, self.width(), self.lane_height(lane) + 2), palette.alternateBase())
+            if not any(i.lane == lane for i in self._lanes):
+                painter.setPen(palette.placeholderText().color())
+                painter.drawText(QRectF(LEFT_PAD + 4, top, 600, LANE_HEIGHT), Qt.AlignmentFlag.AlignVCenter,
+                                 f"{name} — use the buttons above to add {what}")
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        metrics = painter.fontMetrics()
+        for item in self._lanes:
+            rect = self.lane_rect(item)
+            selected = item.item_id in self._selected
+            color = _MISSING if item.missing else _LANE_COLORS[item.lane]
+            painter.setPen(QPen(QColor("#ffffff") if selected else color.lighter(150), 2 if selected else 1))
+            painter.setBrush(color.lighter(130) if selected else color)
+            painter.drawRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), 3, 3)
+            if rect.width() > 20:
+                painter.setPen(QColor("#ffffff"))
+                text = metrics.elidedText(item.label, Qt.TextElideMode.ElideRight, int(rect.width() - 8))
+                painter.drawText(rect.adjusted(4, 0, -4, 0), Qt.AlignmentFlag.AlignVCenter, text)
+        painter.restore()
 
     def _paint_crossfade(self, painter: QPainter, start: float, length: float) -> None:
         """Marker over the stretch where two clips blend: a shaded band with an X."""

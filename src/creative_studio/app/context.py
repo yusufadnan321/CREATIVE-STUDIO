@@ -12,8 +12,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from creative_studio.graphics.overlay_renderer import rasterize
 from creative_studio.media.ffmpeg_locator import FFmpegInfo, FFmpegLocator
 from creative_studio.media.preview import FFmpegPreviewBackend
+from creative_studio.services.brand_service import BrandService
 from creative_studio.services.environment import EnvironmentService
 from creative_studio.services.jobs import JobManager
 from creative_studio.services.media_library import MediaLibraryService
@@ -21,6 +23,7 @@ from creative_studio.services.playback import PreviewBackend
 from creative_studio.services.project_service import ProjectService
 from creative_studio.services.render_service import RenderService
 from creative_studio.services.timeline_service import TimelineService
+from creative_studio.storage.library_files import BrandStore, StyleStore
 from creative_studio.storage.paths import AppPaths
 from creative_studio.storage.settings import AppSettings, SettingsStore, push_recent
 
@@ -64,6 +67,7 @@ class AppContext:
     timeline: TimelineService = None              # type: ignore[assignment]  # set in __post_init__
     preview_backend: Callable[[], PreviewBackend | None] = None   # type: ignore[assignment]
     render: RenderService = None                  # type: ignore[assignment]
+    brands: BrandService = None                   # type: ignore[assignment]
 
     def __post_init__(self) -> None:
         if self.timeline is None:
@@ -72,7 +76,10 @@ class AppContext:
             self.preview_backend = preview_backend_from(tools_from(self.environment))
         if self.render is None:
             self.render = RenderService(self.projects, self.jobs, tools_from(self.environment),
-                                        lambda: self.environment.status.encoders)
+                                        lambda: self.environment.status.encoders, rasterizer=rasterize)
+        if self.brands is None:
+            self.brands = BrandService(self.projects, BrandStore(self.base_paths.brands_dir),
+                                       StyleStore(self.base_paths.styles_file))
 
     @classmethod
     def create(cls, base_paths: AppPaths, settings_store: SettingsStore, settings: AppSettings) -> AppContext:

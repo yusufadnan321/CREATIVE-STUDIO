@@ -112,6 +112,17 @@ class ProjectService:
         log.info("Project settings: %s", settings.output.describe())
         self._notify()
 
+    def set_brand(self, brand_id: str | None) -> None:
+        """Choose the project's brand profile (None = no brand). Marks the project changed."""
+        with self.lock:
+            if self._project is None:
+                raise ProjectError("no project open", user_message="Open or create a project first.")
+            if self._project.brand_id == brand_id:
+                return
+            self._project.brand_id = brand_id
+            self._dirty = True
+        self._notify()
+
     def mark_dirty(self) -> None:
         if not self._dirty:
             self._dirty = True

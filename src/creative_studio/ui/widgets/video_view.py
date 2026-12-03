@@ -28,6 +28,10 @@ class VideoView(QWidget):
     def has_image(self) -> bool:
         return self._image is not None
 
+    def current_image(self) -> QImage | None:
+        """A copy of the frame on screen (None if no frame is shown)."""
+        return self._image.copy() if self._image is not None else None
+
     def set_frame(self, frame: Frame | None) -> None:
         self._frame = frame
         self._image = None if frame is None else QImage(

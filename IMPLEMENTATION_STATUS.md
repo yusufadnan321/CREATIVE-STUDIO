@@ -4,9 +4,8 @@ _Last updated: 2026-12-03_
 
 ## Current phase
 
-**Phase 4 — Video editing & rendering engine: complete.** Awaiting instructions/approval
-for Phase 5 (proposal: Text overlays, more transitions & Properties panel — see
-`PROJECT_PLAN.md` §7).
+**Phase 5 — Text, graphics, branding & audio: complete.** Awaiting instructions/approval
+for Phase 6 (proposal: Transitions, motion & layer preview — see `PROJECT_PLAN.md` §7).
 
 ## Completed
 
@@ -80,7 +79,83 @@ Issues found and fixed during Phase 3:
 | Render service: one render at a time as a background job; plan from a snapshot (editing during a render is safe); working files in `<project>/cache/render_tmp/<job>/`; free-space check; output verified with FFprobe (duration ± max(0.5 s, 2 frames), frame size, video stream) then moved into place (copy + atomic replace across drives); never overwrites without approval; never writes over original media; failed/cancelled renders leave no files; preview render (≤540p, ultrafast) into `<project>/cache/previews/preview.mp4` | `services/render_service.py` | ✅ unit (fake runner) + ✅ integration (real FFmpeg) |
 | UI: File → Project Settings…, Export Video… (Ctrl+E), Preview Render (Ctrl+Shift+E), Cancel Render; Project Settings and Export dialogs; overwrite confirmation; result dialog (Play / Show Folder); errors with the FFmpeg reason; actions disabled while rendering; closing/switching projects during a render asks first; transition combo + length in the timeline toolbar and context menu; crossfade overlaps drawn on the timeline | `ui/render_controller.py`, `ui/dialogs/project_settings_dialog.py`, `ui/dialogs/export_dialog.py`, `ui/main_window.py`, `ui/panels/timeline_panel.py`, `ui/widgets/timeline_view.py` | ✅ UI |
 
+### Phase 5 — Text, graphics, branding & audio
+| Feature | Module | Tested |
+|---|---|---|
+| Overlay model: text / image / shape, 9 anchors + X/Y (fractions of the frame, 5 % safe margin), start/duration, fades, opacity; text styles (font, size, bold/italic, colour, alignment, outline, shadow, background panel with opacity/padding/corners, wrap width, default placement); built-in Title/Subtitle/Caption/Lower third; all values validated and clamped | `core/overlays.py` | ✅ unit |
+| Audio model: music clips (start, part of the file, volume 0–200 %, fades), per-clip volume, audio mix (video sound vs. music) | `core/audio.py`, `core/timeline.py` | ✅ unit |
+| Brand profiles: name, logo, five colour roles, heading/body font; adapt the built-in styles | `core/brand.py` | ✅ unit |
+| Timeline item lists (overlays, music), undoable commands (add/remove/replace items, clip volume, audio mix); project format **v4** (`overlays`, `music`, `mix`, clip `volume`, `brand_id`) with v3 migration; music with unknown media refused | `core/timeline.py`, `core/commands.py`, `core/project.py` | ✅ unit |
+| Brand and style libraries: JSON files next to the settings (atomic writes, damaged file set aside), logo **copied** into the brand folder (PNG/JPEG/WebP/BMP only) | `storage/library_files.py` | ✅ unit |
+| `BrandService`: create/edit/delete brands, choose per project or none (deleting the project's brand clears the choice), styles = built-ins (brand-adapted) + user styles; `TimelineService`: add/edit/remove overlays and music (music by default fits the file and the video), clip volume, mix | `services/brand_service.py`, `services/timeline_service.py` | ✅ unit |
+| Rasterizer: text shaped by Qt/HarfBuzz into glyph outlines (Bangla conjuncts such as ক্ষ become one glyph; winding fill so outlined Bangla has no gaps), automatic Bangla font fallback (Nirmala UI preferred) when the chosen font has no Bangla, wrapping, alignment, outline, shadow, panel; images with EXIF orientation and transparency; shapes; sizes relative to a 1080-px short side | `graphics/overlay_renderer.py` | ✅ UI (Qt) + ✅ integration |
+| Render: overlay PNGs written to the job's working folder, looped still inputs, alpha fades, placed at their time with `overlay` (`eof_action=pass`); music inputs trimmed with `-ss/-t`, resampled, volume, `afade`, `adelay`, mixed with `amix normalize=0` + peak limiter; muted clips use silence; missing music files block the render with their names; everything cut at the video end, timings on whole frames | `media/render_layers.py`, `media/render.py`, `services/render_service.py` | ✅ unit + ✅ integration |
+| UI: overlay and music lanes under the video track (overlapping items stacked in rows; click/Ctrl+click select, double-click edit, Delete, context menu); second toolbar row (Add Text ▾ styles, Add Logo, Add Image…, Add Shape ▾, Add Music…); Edit menu actions (Ctrl+Shift+T, Ctrl+M); overlay editor with live preview over a video still (decoded in the background); music editor; **Properties** panel (clip volume/mute, item summary + Edit/Remove, audio mix, brand choice, Apply Brand to Text); **Tools → Brand Profiles…** (list, new, edit, delete, use in this project) | `ui/overlay_controller.py`, `ui/dialogs/overlay_dialog.py`, `ui/dialogs/music_dialog.py`, `ui/dialogs/brand_dialog.py`, `ui/panels/properties_panel.py`, `ui/panels/timeline_panel.py`, `ui/widgets/timeline_view.py`, `ui/main_window.py` | ✅ UI |
+
 ### Test results (executed 2026-12-03)
+`.venv\Scripts\python -m pytest` → **418 passed in ~49 s**
+(unit 293, UI 82, integration 43). `python -m creative_studio --smoke-test` → exit code 0.
+
+Phase 5 tests:
+- Unit: overlay/style/music/mix/brand models and validation, item commands and undo,
+  v3 → v4 migration, brand/style files (logo copy, damaged file), `BrandService`,
+  `TimelineService` overlay/music/volume/mix edits and saving, render plan/graph/arguments
+  for overlays and music (`test_layers_model`, `test_brands_and_layers_service`,
+  `test_render_layers`).
+- Qt: Bangla conjunct ক্ষ shaped to a single glyph with Nirmala UI, no missing-glyph
+  boxes, a Latin-only font falls back to a Bangla font for the Bangla part of a mixed
+  line, wrapping, scaling, panel transparency, logo size/position/transparency/opacity,
+  unreadable image → error, bar shape, preview composition by time
+  (`test_overlay_rendering`).
+- Real FFmpeg (`test_layers_real`): a Bangla title rendered into an MP4 matches the
+  Qt drawing (mean pixel difference < 12/255 at the title, clearly visible) and is absent
+  before/after its time window; a logo lands top-right at exactly 25 % width with
+  nothing around it; music is silent (< −80 dB) before and after where it is placed;
+  50 % music volume measures −6 dB (±1); fades are audible as lower levels; video sound
+  + music of equal level measures +3 dB, and setting either level to 0 removes it.
+  Originals are byte-identical afterwards.
+- UI (`test_layers_ui`): adding Bangla text from the toolbar, styles menu and every
+  editor control, saving a reusable style, cancel = no change, logo from brand vs. file,
+  missing image refused, brand-coloured shape, music add/edit, music without audio
+  files, lane selection → Properties → edit/remove, clip volume/mute + undo, audio mix,
+  brand choice, Apply Brand to Text + undo, brand manager create/edit/use/delete,
+  actions disabled without a project, overlapping lane items stacked, video still behind
+  the editor preview.
+
+Real-environment check for Phase 5 (actual app, real FFmpeg 9.1, scripted through the
+real controller/dialogs; screenshots and a frame sheet reviewed):
+- Brand "Demo Bakery" created in the brand manager (logo copied to the brand folder,
+  Georgia/Nirmala UI, own colours) and chosen for the project; Bangla title
+  "আমার সোনার বাংলা" (Title style, brand colour, Georgia → Bangla drawn with Nirmala UI —
+  the editor said so), mixed English/Bangla subtitle on a brand-coloured panel, brand
+  logo, bottom bar, background music (fade in 1 s, out 2 s, 80 %), video sound at 50 %.
+- **1080×1920 export of the 7.5 s timeline: 6.7–7.8 s**; FFprobe: h264 1080×1920, aac,
+  7.500 s. Frame sheet: title only during 0.5–4.5 s, subtitle from 1 s, logo top-right
+  and bar throughout; Bangla conjuncts and vowel signs correct.
+- Loudness: 0–0.3 s (music fading in) −29.9 dB, 2–4 s −24.9 dB, 5.5–5.95 s (fading out)
+  −42.7 dB, 6.2–7.4 s (music file ended, photo has no sound) −91 dB.
+- Saved, closed and reopened: 4 overlays, 1 music clip, mix and brand restored. All
+  original files byte-identical.
+- Not verified by the assistant: listening to the result and judging the look on a
+  phone (manual checks 5.9–5.10).
+
+Issues found and fixed during Phase 5:
+- Outlined Bangla text showed dark notches where glyph parts overlap (even-odd fill) →
+  glyph outlines use winding fill.
+- `skipif` conditions calling Qt's font database before a QApplication existed crashed
+  the test process → the check moved into a fixture.
+- Overlays that overlap in time hid each other on the timeline lane (found in the demo
+  screenshot) → items are stacked in rows and the lane grows.
+- Selecting a lane item cleared or confused clip-only actions → the panel uses clip ids
+  for clip actions and routes edit/remove for lane items.
+- The overlay editor dropped the name of the style the text was based on, so "Apply
+  Brand to Text" could not recognise built-in styles → the style name is kept.
+- An attribute named `size` in the editor shadowed `QWidget.size()` → renamed.
+- Test expectations corrected (colours are stored upper-case; an argument slice offset).
+
+Phase 4 results (unchanged and still passing): see below.
+
+### Phase 4 test results (executed 2026-12-03)
 `.venv\Scripts\python -m pytest` → **345 passed in ~31 s**
 (unit 253, UI 54, integration 38). `python -m creative_studio --smoke-test` → exit code 0.
 
@@ -130,12 +205,30 @@ Nothing.
 
 ## Not yet implemented (intentionally)
 
-Text and logo overlays, transition types beyond cut/crossfade, fades from/to black,
-Properties panel (Phase 5); audio tracks, music, voice-over and mixing (Phase 6);
-proxies, render queue (Phase 7); templates, AI and the later phases.
+Transition types beyond cut/crossfade, fades from/to black, overlay motion, overlays
+and music in the preview monitor, dragging layers (Phase 6); voice-over, ducking,
+loudness normalisation, waveforms (Phase 7); proxies, render queue (Phase 8); templates
+(Phase 9); integrations, AI and the later phases.
 
 ## Known limitations
 
+- **The preview monitor plays the video track only**: overlays, music, clip volume and
+  the audio mix are not shown/heard there. The overlay editor previews each overlay over
+  a still; **Preview Render** (Ctrl+Shift+E) shows and plays everything (Phase 6 plans a
+  live layer preview).
+- Overlay and music items cannot be dragged or trimmed on their lanes yet; their timing
+  is edited in their dialogs.
+- Overlays are fixed images during their time (fades only, no motion). Overlay times are
+  absolute timeline times: they do not move when clips are reordered or trimmed.
+- Text is drawn as a solid image per overlay; very large numbers of overlays (dozens)
+  add one FFmpeg input each and slow the render.
+- Bangla font fallback picks the first installed Bangla font (Nirmala UI preferred). If
+  no Bangla font is installed, Bangla text shows missing-glyph boxes; the editor warns
+  ("(none installed)").
+- The brand's **accent** colour is stored but not used by anything yet (reserved for
+  templates). Brand profiles cannot be exported/imported yet (Phase 9).
+- Music is mixed without automatic ducking or loudness normalisation; the limiter only
+  prevents clipping. The volume range is 0–200 %.
 - **The preview shows crossfades as cuts** (the incoming clip starts where the
   crossfade starts). The export and the Preview Render contain the real crossfade.
 - **Preview sound** comes from a separate `ffplay` process per clip: it starts ~0.2–0.3 s
@@ -144,13 +237,13 @@ proxies, render queue (Phase 7); templates, AI and the later phases.
 - **Preview is not frame-exact during playback** (frames are shown when due, late frames
   are skipped). Paused frames and frame-stepping are exact.
 - Very heavy footage (4K, HEVC, high bit rate) may preview with dropped frames on the
-  reference PC; use a lower preview size. Proxies are planned (Phase 7).
-- The timeline has a **single video track**; audio files can be previewed but not placed
-  (audio tracks: Phase 6). No gaps or split/razor tool yet. Transitions: cut and
-  crossfade only.
+  reference PC; use a lower preview size. Proxies are planned (Phase 8).
+- The timeline has a **single video track** plus one overlay lane and one music lane
+  (items stacked when they overlap). No gaps or split/razor tool yet. Transitions: cut
+  and crossfade only.
 - **Rendering is one FFmpeg pass** with all clips as inputs. Fine for typical social
   videos (tens of clips); very long timelines (≈100+ clips) may need a lot of memory and
-  could hit FFmpeg input limits — chunked rendering is a Phase 7 candidate.
+  could hit FFmpeg input limits — chunked rendering is a Phase 8 candidate.
 - Durations are rounded to whole output frames (≤ half a frame per clip), so a render
   can differ from the timeline length by a frame or two.
 - **Hardware encoders are untested in practice**: none works on the reference PC (GT 730
@@ -169,13 +262,17 @@ proxies, render queue (Phase 7); templates, AI and the later phases.
   project's output frame; use Preview Render to see the exact framing.
 - HEIC/HEIF photos are not supported; the same project opened in two windows is not
   detected; window layout is not remembered (unchanged from Phase 2).
-- Code size: `ui/panels/preview_panel.py` (~590 lines), `ui/panels/media_library_panel.py`
-  (~540, Phase 2) and `ui/main_window.py` (~420; render actions were kept in a separate
-  `RenderController`) are above the ~400-line guideline. Layout was already moved into
+- Code size: `ui/panels/preview_panel.py` (~600 lines), `ui/widgets/timeline_view.py`
+  (~560, now with the lanes), `ui/panels/media_library_panel.py` (~540, Phase 2),
+  `ui/main_window.py` (~450), `ui/dialogs/overlay_dialog.py` (~435) and
+  `ui/panels/timeline_panel.py` (~405) are above the ~400-line guideline (overlay/music
+  actions were kept in a separate `OverlayController`, like rendering in
+  `RenderController`). Layout was already moved into
   `TransportBar`/`TrimControls` and the playback engine split into three modules; further
   splitting (e.g. a separate trim-state class) is a candidate when these panels next grow.
 
 ## Next recommended tasks
 
-Phase 5 — Text overlays, more transitions & Properties panel (`PROJECT_PLAN.md` §7),
-after user instructions/approval.
+Phase 6 — Transitions, motion & layer preview (`PROJECT_PLAN.md` §7), after user
+instructions/approval. Splitting the oversized UI modules (lane painting out of
+`timeline_view.py`, text controls out of `overlay_dialog.py`) fits naturally there.

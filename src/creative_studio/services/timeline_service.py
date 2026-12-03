@@ -15,16 +15,23 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from creative_studio.core.audio import AudioMix, MusicClip
 from creative_studio.core.commands import (
     AddClips,
+    AddItem,
     Command,
     MoveClip,
     RemoveClips,
+    RemoveItems,
+    ReplaceItems,
+    SetAudioMix,
     SetClipRange,
+    SetClipVolume,
     SetTransition,
     UndoStack,
 )
 from creative_studio.core.media import MediaItem, MediaType
+from creative_studio.core.overlays import Overlay
 from creative_studio.core.project import Project
 from creative_studio.core.timeline import (
     TRANSITIONS,
@@ -106,15 +113,34 @@ class TimelineService:
             return project.find(media_id) if project else None
 
     def timeline_copy(self) -> Timeline:
-        """A snapshot of the whole timeline (clips copied), e.g. for positions or rendering."""
-        return Timeline(self.clips())
+        """A snapshot of the whole timeline (everything copied), e.g. for positions or rendering."""
+        with self._projects.lock:
+            project = self._projects.project
+            return copy.deepcopy(project.timeline) if project else Timeline()
+
+    def overlays(self) -> list[Overlay]:
+        return self.timeline_copy().overlays
+
+    def overlay(self, overlay_id: str) -> Overlay | None:
+        return next((o for o in self.overlays() if o.id == overlay_id), None)
+
+    def music(self) -> list[MusicClip]:
+        return self.timeline_copy().music
+
+    def music_clip(self, clip_id: str) -> MusicClip | None:
+        return next((m for m in self.music() if m.id == clip_id), None)
+
+    def mix(self) -> AudioMix:
+        return self.timeline_copy().mix
 
     def positions(self) -> list[float]:
         return self.timeline_copy().positions()
 
     def clips_using(self, media_ids: list[str]) -> int:
+        """Video clips and music clips that use these media items."""
         wanted = set(media_ids)
-        return sum(c.media_id in wanted for c in self.clips())
+        timeline = self.timeline_copy()
+        return sum(c.media_id in wanted for c in [*timeline.clips, *timeline.music])
 
     # --------------------------------------------------------------- edits
     def add_media(self, media_ids: list[str], index: int | None = None) -> AddResult:
@@ -202,6 +228,97 @@ class TimelineService:
             if changed:
                 self._push(SetTransition(changed, kind, duration))
 
+    def set_volume(self, clip_ids: list[str], volume: float) -> None:
+        """Volume of the selected video clips' own sound (0 = mute, 1 = unchanged, 2 = double)."""
+        with self._projects.lock:
+            timeline = self._require_project().timeline
+            changed = [c for c in clip_ids if (clip := timeline.find(c)) is not None and clip.volume != volume]
+            if changed:
+                self._push(SetClipVolume(changed, volume))
+
+    def set_mix(self, mix: AudioMix) -> None:
+        with self._projects.lock:
+            if self._require_project().timeline.mix != mix:
+                self._push(SetAudioMix(mix))
+
+    # ------------------------------------------------------------- overlays
+    def add_overlay(self, overlay: Overlay) -> str:
+        with self._projects.lock:
+            self._require_project()
+            self._push(AddItem("overlays", overlay, f"Add {overlay.kind.capitalize()}"))
+        return overlay.id
+
+    def update_overlays(self, overlays: list[Overlay], text: str = "Edit Overlay") -> None:
+        """Replace overlays by id with edited copies (one undo step)."""
+        with self._projects.lock:
+            timeline = self._require_project().timeline
+            changed = [o for o in overlays if timeline.find_item("overlays", o.id) not in (None, o)]
+            if changed:
+                self._push(ReplaceItems("overlays", changed, text))
+
+    def remove_overlays(self, overlay_ids: list[str]) -> None:
+        with self._projects.lock:
+            timeline = self._require_project().timeline
+            ids = [i for i in overlay_ids if timeline.find_item("overlays", i) is not None]
+            if ids:
+                self._push(RemoveItems("overlays", ids, "Remove Overlay" if len(ids) == 1
+                                       else f"Remove {len(ids)} Overlays"))
+
+    # ---------------------------------------------------------------- music
+    def add_music(self, media_id: str, start: float = 0.0, source_in: float = 0.0,
+                  source_out: float | None = None, **options) -> str:
+        """Place (part of) an audio file on the music track. Without ``source_out`` the
+        music runs to the end of the file or of the video, whichever comes first."""
+        with self._projects.lock:
+            project = self._require_project()
+            item = project.find(media_id)
+            if item is None or item.media_type is not MediaType.AUDIO:
+                raise EditError(f"not audio: {media_id}",
+                                user_message="Choose an audio file (e.g. MP3, WAV, M4A) from the Media Library.")
+            length = item.info.duration
+            if not length or length <= 0:
+                raise EditError("unknown audio length", user_message="The length of this audio file is unknown.")
+            source_in = min(max(source_in, 0.0), max(length - 0.1, 0.0))
+            if source_out is None:
+                video = project.timeline.duration
+                source_out = source_in + (min(length - source_in, video - start) if video > start
+                                          else length - source_in)
+            source_out = min(max(source_out, source_in + 0.1), length)
+            clip = MusicClip(media_id=media_id, start=start, source_in=source_in, source_out=source_out, **options)
+            self._push(AddItem("music", clip, "Add Music"))
+            return clip.id
+
+    def update_music(self, clip: MusicClip) -> None:
+        with self._projects.lock:
+            project = self._require_project()
+            current = project.timeline.find_item("music", clip.id)
+            item = project.find(clip.media_id)
+            if current is None or item is None:
+                raise EditError("unknown music clip", user_message="That music clip is no longer on the timeline.")
+            if item.info.duration and clip.source_out > item.info.duration:
+                clip = MusicClip(clip.media_id, clip.start, clip.source_in, item.info.duration, clip.volume,
+                                 clip.fade_in, clip.fade_out, clip.id)
+            if clip != current:
+                self._push(ReplaceItems("music", [clip], "Edit Music"))
+
+    def remove_music(self, clip_ids: list[str]) -> None:
+        with self._projects.lock:
+            timeline = self._require_project().timeline
+            ids = [i for i in clip_ids if timeline.find_item("music", i) is not None]
+            if ids:
+                self._push(RemoveItems("music", ids, "Remove Music"))
+
+    def remove_any(self, ids: list[str]) -> None:
+        """Remove whatever the ids name: video clips, overlays or music clips (one step each kind)."""
+        with self._projects.lock:
+            timeline = self._require_project().timeline
+            clips = [i for i in ids if timeline.find(i) is not None]
+            overlays = [i for i in ids if timeline.find_item("overlays", i) is not None]
+            music = [i for i in ids if timeline.find_item("music", i) is not None]
+        self.remove(clips)
+        self.remove_overlays(overlays)
+        self.remove_music(music)
+
     def purge_media(self, media_ids: list[str]) -> int:
         """Remove every clip that uses these media items (they are leaving the project).
 
@@ -214,9 +331,14 @@ class TimelineService:
             if project is None:
                 return 0
             ids = [c.id for c in project.timeline.clips if c.media_id in wanted]
-            if not ids:
+            music = [m.id for m in project.timeline.music if m.media_id in wanted]
+            if not ids and not music:
                 return 0
-            project.timeline.remove(ids)
+            if ids:
+                project.timeline.remove(ids)
+            if music:
+                project.timeline.remove_items("music", music)
+            ids += music
             self._stack.clear()
         log.info("Removed %d timeline clip(s) whose media left the project", len(ids))
         self._projects.mark_dirty()

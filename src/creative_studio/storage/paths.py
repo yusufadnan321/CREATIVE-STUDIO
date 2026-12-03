@@ -34,6 +34,16 @@ class AppPaths:
     def settings_file(self) -> Path:
         return self.settings_dir / "settings.json"
 
+    @property
+    def brands_dir(self) -> Path:
+        """Brand profiles (brands.json) and copies of their logos."""
+        return self.settings_dir / "brands"
+
+    @property
+    def styles_file(self) -> Path:
+        """The user's saved text styles."""
+        return self.settings_dir / "text_styles.json"
+
     @classmethod
     def under(cls, root: Path) -> AppPaths:
         """All directories inside a single root folder."""
