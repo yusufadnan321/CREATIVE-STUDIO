@@ -12,6 +12,8 @@ import math
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QAction, QResizeEvent
 from PySide6.QtWidgets import (
+    QComboBox,
+    QDoubleSpinBox,
     QHBoxLayout,
     QLabel,
     QMenu,
@@ -25,6 +27,13 @@ from PySide6.QtWidgets import (
 
 from creative_studio.app.context import AppContext
 from creative_studio.core.media import MediaStatus
+from creative_studio.core.timeline import (
+    DEFAULT_TRANSITION_DURATION,
+    MAX_TRANSITION_DURATION,
+    TRANSITION_CROSSFADE,
+    TRANSITION_CUT,
+    Timeline,
+)
 from creative_studio.errors import CreativeStudioError
 from creative_studio.services.timeline_service import AddResult
 from creative_studio.ui.formatting import format_timecode
@@ -87,6 +96,25 @@ class TimelinePanel(QWidget):
         self.remove_button = self._button("Remove", "Remove the selected clips from the timeline (Delete).\n"
                                           "The media stays in the library.", self._remove_selected,
                                           "removeClipButton")
+        self.transition_combo = QComboBox(self)
+        self.transition_combo.setObjectName("transitionCombo")
+        self.transition_combo.addItem("Cut", TRANSITION_CUT)
+        self.transition_combo.addItem("Crossfade", TRANSITION_CROSSFADE)
+        self.transition_combo.setToolTip("How the selected clip(s) change into the NEXT clip")
+        self.transition_combo.activated.connect(lambda _i: self.apply_transition())
+        self.transition_length = QDoubleSpinBox(self)
+        self.transition_length.setObjectName("transitionLength")
+        self.transition_length.setRange(0.1, MAX_TRANSITION_DURATION)
+        self.transition_length.setSingleStep(0.1)
+        self.transition_length.setDecimals(1)
+        self.transition_length.setSuffix(" s")
+        self.transition_length.setValue(DEFAULT_TRANSITION_DURATION)
+        self.transition_length.setKeyboardTracking(False)
+        self.transition_length.setToolTip("Crossfade length. A crossfade never takes more than half of "
+                                          "either clip.")
+        self.transition_length.valueChanged.connect(lambda _v: self._length_changed())
+        self._syncing = False
+
         self.undo_button = QToolButton(self)
         self.redo_button = QToolButton(self)
         if undo_action is not None:
@@ -108,6 +136,10 @@ class TimelinePanel(QWidget):
         bar = QHBoxLayout()
         for w in (self.add_button, self.edit_button, self.left_button, self.right_button, self.remove_button):
             bar.addWidget(w)
+        bar.addSpacing(12)
+        bar.addWidget(QLabel("Transition", self))
+        bar.addWidget(self.transition_combo)
+        bar.addWidget(self.transition_length)
         bar.addSpacing(12)
         bar.addWidget(self.undo_button)
         bar.addWidget(self.redo_button)
@@ -140,18 +172,16 @@ class TimelinePanel(QWidget):
 
     # ============================================================= refresh
     def refresh(self) -> None:
-        clips = self._timeline.clips()
+        known = [(c, self._timeline.media(c.media_id)) for c in self._timeline.clips()]
+        known = [(c, item) for c, item in known if item is not None]
+        timeline = Timeline([c for c, _ in known])
         views: list[ClipView] = []
-        position = 0.0
-        for clip in clips:
-            item = self._timeline.media(clip.media_id)
-            if item is None:
-                continue
+        for index, ((clip, item), start) in enumerate(zip(known, timeline.positions(), strict=True)):
             views.append(ClipView(
                 clip_id=clip.id, name=item.filename, media_type=item.media_type, duration=clip.duration,
-                start=position, source_in=clip.start, missing=item.status is MediaStatus.MISSING,
-                thumbnail=self.context.media.thumbnail_path(item)))
-            position += clip.duration
+                start=start, source_in=clip.start, missing=item.status is MediaStatus.MISSING,
+                thumbnail=self.context.media.thumbnail_path(item), overlap_next=timeline.overlap(index)))
+        position = timeline.duration
         self.view.set_clips(views)
         self.info.setText(f"{len(views)} clip{'s' if len(views) != 1 else ''} · {format_timecode(position)}"
                           if self.context.projects.is_open else "")
@@ -173,6 +203,15 @@ class TimelinePanel(QWidget):
         self.left_button.setEnabled(single and index > 0)
         self.right_button.setEnabled(single and 0 <= index < len(clips) - 1)
         self.remove_button.setEnabled(bool(selected))
+        self.transition_combo.setEnabled(bool(selected))
+        first = self._timeline.clip(selected[0]) if selected else None
+        self._syncing = True
+        if first is not None:
+            self.transition_combo.setCurrentIndex(self.transition_combo.findData(first.transition))
+            self.transition_length.setValue(first.transition_duration)
+        self._syncing = False
+        self.transition_length.setEnabled(bool(selected)
+                                          and self.transition_combo.currentData() == TRANSITION_CROSSFADE)
 
     def set_playhead(self, seconds: float) -> None:
         self.view.set_playhead(seconds)
@@ -222,6 +261,20 @@ class TimelinePanel(QWidget):
             self._apply(lambda: self._timeline.remove(clip_ids))
             self.status_message.emit(f"Removed {len(clip_ids)} clip(s) from the timeline (Undo restores them)")
 
+    def apply_transition(self, kind: str | None = None) -> None:
+        """Set the transition into the next clip for every selected clip (one undo step)."""
+        selected = self.view.selected_ids()
+        if not selected:
+            return
+        kind = kind or self.transition_combo.currentData()
+        self._apply(lambda: self._timeline.set_transition(selected, kind, self.transition_length.value()))
+        if kind == TRANSITION_CROSSFADE and self.view.index_of(selected[-1]) == len(self.view.clips()) - 1:
+            self.status_message.emit("The last clip has no next clip, so its transition has no effect")
+
+    def _length_changed(self) -> None:
+        if not self._syncing and self.transition_combo.currentData() == TRANSITION_CROSSFADE:
+            self.apply_transition()
+
     def _remove_selected(self) -> None:
         self.remove_clips(self.view.selected_ids())
 
@@ -245,6 +298,9 @@ class TimelinePanel(QWidget):
                 single and self.left_button.isEnabled())
             menu.addAction("Move Later", lambda: self.move_selected(1)).setEnabled(
                 single and self.right_button.isEnabled())
+            menu.addSeparator()
+            menu.addAction("Crossfade into Next Clip", lambda: self.apply_transition(TRANSITION_CROSSFADE))
+            menu.addAction("Cut to Next Clip", lambda: self.apply_transition(TRANSITION_CUT))
             menu.addSeparator()
             menu.addAction("Remove from Timeline", self._remove_selected)
         menu.addAction("Add Selected Media", self.add_selected_requested.emit)

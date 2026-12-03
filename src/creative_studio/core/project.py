@@ -3,11 +3,12 @@
 A project is a folder::
 
     <Project Folder>\\
-        project.json        all project data: media references, categories, timeline
-                            (no secrets, no media copies)
+        project.json        all project data: media references, categories, timeline,
+                            output settings (no secrets, no media copies)
         project.json.bak    previous version, written on every save
-        cache\\              generated data (thumbnails, …) — safe to delete
-        exports\\            default export location (later phases)
+        cache\\              generated data (thumbnails, preview renders, render
+                            working files) — safe to delete
+        exports\\            default export location
 
 ``schema_version`` is checked on load: older versions are migrated, newer ones are
 refused with a clear message instead of being misread.
@@ -21,13 +22,14 @@ from datetime import datetime, timezone
 from typing import Any
 
 from creative_studio.core.media import MediaItem
+from creative_studio.core.output import ProjectSettings
 from creative_studio.core.timeline import Timeline
 
 PROJECT_FILE_NAME = "project.json"
 CACHE_DIR_NAME = "cache"
 THUMBNAIL_DIR_NAME = "thumbnails"
 EXPORTS_DIR_NAME = "exports"
-PROJECT_SCHEMA_VERSION = 2   # 1: media + categories; 2: adds the timeline
+PROJECT_SCHEMA_VERSION = 3   # 1: media + categories; 2: + timeline; 3: + settings, transitions
 FORMAT_MARKER = "creative-studio-project"
 
 
@@ -45,6 +47,7 @@ class Project:
     media: list[MediaItem] = field(default_factory=list)
     categories: list[str] = field(default_factory=list)
     timeline: Timeline = field(default_factory=Timeline)
+    settings: ProjectSettings = field(default_factory=ProjectSettings)
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
     created_at: str = field(default_factory=_now)
     modified_at: str = field(default_factory=_now)
@@ -62,6 +65,7 @@ class Project:
             "modified_at": self.modified_at,
             "categories": list(self.categories),
             "media": [m.to_dict() for m in self.media],
+            "settings": self.settings.to_dict(),
             "timeline": self.timeline.to_dict(),
         }
 
@@ -93,6 +97,7 @@ class Project:
                 categories=[str(c) for c in data.get("categories", [])],
                 media=media,
                 timeline=timeline,
+                settings=ProjectSettings.from_dict(data.get("settings")),
             )
         except (KeyError, TypeError, ValueError) as exc:
             raise ProjectFormatError(f"The project file is damaged ({exc}).") from exc
@@ -102,9 +107,19 @@ def migrate(data: dict[str, Any]) -> dict[str, Any]:
     """Upgrade older project data to the current schema. One step per version."""
     if data["schema_version"] == 1:
         data = _v1_to_v2(data)
+    if data["schema_version"] == 2:
+        data = _v2_to_v3(data)
     return data
 
 
 def _v1_to_v2(data: dict[str, Any]) -> dict[str, Any]:
     """Version 2 added the timeline; version 1 projects start with an empty one."""
     return {**data, "schema_version": 2, "timeline": {"clips": []}}
+
+
+def _v2_to_v3(data: dict[str, Any]) -> dict[str, Any]:
+    """Version 3 added project settings (output profile) and clip transitions.
+
+    v2 projects get the default settings; their clips have no transition field and
+    therefore keep plain cuts."""
+    return {**data, "schema_version": 3, "settings": ProjectSettings().to_dict()}

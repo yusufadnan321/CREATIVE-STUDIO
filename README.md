@@ -5,11 +5,11 @@ finished creative outputs — promotional videos, social reels/shorts, product a
 educational clips and personal projects. Local-first, non-destructive, with optional
 AI assistance that you control.
 
-> **Status:** Phase 3 complete. You can create projects, import and organise media,
-> preview and trim videos, and arrange clips and photos on a timeline with undo/redo.
-> **Export (rendering a finished video) is not implemented yet** — it is the next phase.
-> Text, transitions and audio tracks come later. See `IMPLEMENTATION_STATUS.md` and
-> `PROJECT_PLAN.md`.
+> **Status:** Phase 4 complete. You can create projects, import and organise media,
+> preview and trim videos, arrange clips and photos on a timeline with cuts and
+> crossfades, choose a vertical/horizontal/square output format, and **export a finished
+> H.264 MP4** (or a quick low-quality preview render). Text overlays, more transition
+> types and audio tracks come later. See `IMPLEMENTATION_STATUS.md` and `PROJECT_PLAN.md`.
 
 ## Requirements
 
@@ -126,6 +126,57 @@ disk and originals are only read. On the reference PC (i5-7500) 1080p footage pr
 at full frame rate. Very heavy footage (4K, HEVC) may play with dropped frames — lower
 the preview size; proxies are planned for a later phase.
 
+## Output format and exporting
+
+**File → Project Settings…** chooses the output format, saved with the project:
+
+| Setting | Options |
+|---|---|
+| Format | Vertical 9:16 (1080×1920, Reels/Shorts/TikTok), Horizontal 16:9 (1920×1080 or 1280×720), Square 1:1, Portrait 4:5, Vertical 720×1280, or any custom size (even numbers, 16–7680 px) |
+| Frame rate | Any rate 1–120 fps; common rates (24, 25, 30, 50, 60, 29.97, 23.976) in a list |
+| Fit footage | **Fit** — the whole picture is visible, with black bars where the shape differs; **Fill** — the frame is filled and the edges are cropped |
+| New image duration | How long photos are shown when added (default 3 s); existing clips keep their length |
+
+**Transitions:** select one or more clips on the timeline and choose **Transition → Cut**
+or **Crossfade** (and its length, 0.1–5 s) in the timeline toolbar, or right-click →
+**Crossfade into Next Clip**. The transition applies between the selected clip and the
+*next* one; the clips overlap on the timeline (yellow ✕ marker) and the video becomes
+shorter by the crossfade length. A crossfade never uses more than half of either clip.
+Undo works as for other edits. *The preview shows a crossfade as a cut; the exported
+video has the real crossfade (picture and sound).*
+
+**File → Export Video…** (Ctrl+E):
+
+1. Choose where to save (default `<project>\exports\<project name>.mp4`; a number is
+   added if that name exists).
+2. Choose the quality: **Draft** (fast), **Standard** (default) or **High** (slowest, best).
+3. The encoder is **libx264 (CPU)**, which always works. A hardware encoder (NVIDIA,
+   Intel, AMD) appears in the list only if it passed the test encode on this PC.
+4. **Export.** If the file already exists you are asked whether to replace it; nothing is
+   replaced without your answer.
+
+Rendering runs in the background — keep working while it runs. Progress and a **Cancel**
+button are in the status bar (also **File → Cancel Render**). When it finishes you can
+play the video or open its folder. If it fails, the reason is shown and the full FFmpeg
+messages are in the log (Help → Open Log Folder).
+
+**File → Preview Render** (Ctrl+Shift+E) makes a quick, low-quality version (at most
+540 pixels high) in `<project>\cache\previews\preview.mp4` and opens it in your
+video player — useful to check crossfades and the overall result before the full export.
+
+What the export contains: every timeline clip with its In/Out trim, photos shown for
+their duration, all scaled to the project format (Fit or Fill), constant frame rate,
+H.264 video (`yuv420p`, plays everywhere) and AAC stereo audio at 48 kHz. Clips without
+sound and photos get silence so the sound stays in sync. Phone videos are turned
+upright automatically. The file is optimised for streaming (`faststart`).
+
+Safety: original media is only read. Working files (filter description, FFmpeg log, the
+video being written) are kept in `<project>\cache\render_tmp\` and removed afterwards;
+the finished file is checked with FFprobe (length, size, streams) before it is moved to
+its destination, so a failed or cancelled export never leaves a half-written file. An
+export can never be saved over one of the project's original media files. Free disk
+space is checked before rendering starts.
+
 ## Launch
 
 ```powershell
@@ -160,7 +211,8 @@ Tests never touch your real settings or logs: each test uses a temporary
 | Logs | `%LOCALAPPDATA%\CreativeStudio\logs\creative_studio.log` (rotated, 5 × 1 MB) |
 | App cache (encoder test results) | `%LOCALAPPDATA%\CreativeStudio\cache\` — changeable in Tools → Settings |
 | Projects | Folders you choose; default `Documents\Creative Studio Projects` |
-| Thumbnails and other generated data | `<project>\cache\` — Tools → Clean Project Cache |
+| Thumbnails, preview renders and other generated data | `<project>\cache\` — Tools → Clean Project Cache |
+| Exported videos | `<project>\exports\` by default, or wherever you choose |
 | API keys (from Phase 9) | Windows Credential Manager only — never in files |
 
 Set `CREATIVE_STUDIO_HOME` to keep all of the above (except projects) in one folder.
@@ -205,5 +257,12 @@ tools/                 developer scripts; optional portable FFmpeg in tools\ffmp
   affects the preview, never the exported video.
 - **Sound starts a fraction of a second after the picture** (when you press Play and at
   each cut) — a known preview limitation: each clip's sound starts a new `ffplay` process,
-  which took about 0.2–0.3 s to start on the reference PC. Exports (next phase) are not
-  affected.
+  which took about 0.2–0.3 s to start on the reference PC. Exports are not affected.
+- **Export fails with an FFmpeg message** — the message names the cause (e.g. a damaged
+  or unreadable file). The full FFmpeg output is in the log. Missing originals are
+  reported before rendering starts; relink them in the Media Library.
+- **"Not enough free disk space"** — free space on the drive of the project (working
+  files) and of the destination folder; the estimate includes a 200 MB margin.
+- **Export is slow** — choose **Draft** quality, a smaller format (e.g. 1280×720 or
+  720×1280) or a hardware encoder if one is listed. On the reference PC (i5-7500,
+  libx264) a 1080×1920 30 fps export at Standard quality took about 1.2× the video length.

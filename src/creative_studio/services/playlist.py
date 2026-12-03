@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from creative_studio.core.media import MediaItem, MediaStatus, MediaType
-from creative_studio.core.timeline import Clip
+from creative_studio.core.timeline import Clip, Timeline
 
 
 @dataclass(frozen=True)
@@ -60,12 +60,9 @@ def segment_for_media(item: MediaItem, image_duration: float) -> Segment | None:
 
 
 def segments_for_timeline(clips: list[Clip], lookup: Callable[[str], MediaItem | None]) -> list[Segment]:
-    segments: list[Segment] = []
-    position = 0.0
-    for clip in clips:
-        item = lookup(clip.media_id)
-        if item is None:
-            continue
-        segments.append(_segment(item, clip.start, clip.duration, position, clip.id))
-        position += clip.duration
-    return segments
+    """One segment per clip at its timeline position. With a crossfade the next segment
+    starts before the previous one ends; the preview switches at that point (a cut)."""
+    known = [c for c in clips if lookup(c.media_id) is not None]
+    positions = Timeline(known).positions()
+    return [_segment(lookup(clip.media_id), clip.start, clip.duration, start, clip.id)
+            for clip, start in zip(known, positions, strict=True)]

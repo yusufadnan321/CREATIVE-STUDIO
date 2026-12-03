@@ -159,10 +159,10 @@ User data lives **outside** the source tree:
 
 ```
 MyProject\
-├── project.json        # media references, categories, timeline (later: output profile, export presets) — no secrets
+├── project.json        # media references, categories, timeline, output settings — no secrets
 ├── project.json.bak    # previous save
-├── cache\              # generated data only (thumbnails; later proxies) — safe to clean
-├── exports\            # default export location (later phases)
+├── cache\              # generated data only (thumbnails, previews\, render_tmp\; later proxies) — safe to clean
+├── exports\            # default export location
 └── history\            # saved versions (later phase)
 ```
 
@@ -181,8 +181,8 @@ before the next phase begins.
 | 1 | Environment integration & app shell | **(complete)** FFmpeg/FFprobe locator (settings path → `tools` folder → `PATH` → registry PATH → well-known folders) with version check, hardware-encoder detection via test encode, background job framework (`JobManager`: progress, cancel), settings dialog (FFmpeg path + Test, cache directory, log level), main-window layout with clearly labelled placeholder docks and FFmpeg status in the status bar, git repository |
 | 2 | Media import & management | **(complete)** Minimal projects (new/open/recent/save/close, unsaved-changes prompt, `project.json` with schema version + backup); import files/folders/drag-drop; FFprobe inspection; thumbnails in the project cache; grid + list library with search, type/category filters, sorting; categories; remove references; missing/changed detection, automatic relocation, relink file / find missing in folder; cache cleanup; low-disk warnings |
 | 3 | Preview, trimming & timeline | **(complete)** Lightweight FFmpeg-based preview (play/pause/seek/frame-step, preview size, volume), source monitor with In/Out trimming and image durations, single-track timeline (add, drag-reorder, remove, drop from library, edit clip range), timeline playback across cuts, command-based undo/redo, timeline saved in `project.json` (schema v2 with migration) |
-| 4 | Render engine v1 & output profiles | Project output profiles (9:16, 1:1, 16:9, 4:5, custom) and Project Settings dialog; timeline → FFmpeg compiler: trim, concat, scale/pad/crop to the profile, images-to-video, silent-gap audio, encoder selection, export presets, progress, cancel, never overwrite without asking, output verification via FFprobe |
-| 5 | Text & transitions | Text overlays (Qt-rendered PNG for full Unicode shaping), position/timing/style, simple animations, logo/watermark overlays, `xfade` transitions, fades; Properties panel; overlay track |
+| 4 | Video editing & rendering engine | **(complete)** Output profiles (9:16, 16:9, 1:1, 4:5, custom size, frame rate, Fit/Fill) in Project Settings; cut and crossfade transitions; timeline → FFmpeg render (trims, mixed video/images, configurable image duration, scale/pad/crop, silence for silent clips, `xfade`/`acrossfade`); H.264/AAC MP4 with libx264 by default and detected hardware encoders optional; quality presets; low-quality preview render; progress, cancel, error display; working files separate; FFprobe verification; never overwrite without approval; project schema v3 |
+| 5 | Text, more transitions & Properties | Text overlays (Qt-rendered PNG for full Unicode shaping), position/timing/style, simple animations, logo/watermark overlays, more `xfade` transition types, fade from/to black; Properties panel; overlay track; preview monitor shows the output frame |
 | 6 | Audio | Audio tracks (background music, voice-over), per-clip volume, fades, ducking, loudness normalization (EBU R128) |
 | 7 | Performance | Proxy generation for heavy footage, low-res preview renders, cache size limits, render queue |
 | 8 | Templates & brand profiles | Reusable brand profiles (logo, colours, fonts, intro/outro), project templates, template gallery, import/export |
@@ -197,24 +197,26 @@ Phases may be split further when a phase proves too large; scope changes are rec
 in this file and in `CHANGELOG.md`. The user may redefine a phase's scope; the roadmap is
 then re-numbered to match (done at Phase 2, which combined minimal projects with media
 import, and at Phase 3, which combined preview/trimming with the timeline and undo/redo;
-output profiles moved to Phase 4 together with rendering, where they are first needed).
+output profiles moved to Phase 4 together with rendering, where they are first needed;
+Phase 4 also took the cut/crossfade transitions the user asked for, so Phase 5 keeps the
+remaining transition types).
 
-## 7. Phase 4 proposal (awaiting user instructions and approval)
+## 7. Phase 5 proposal (awaiting user instructions and approval)
 
-Suggested scope — Render engine v1 & output profiles (the first real exported video):
+Suggested scope — Text, more transitions & Properties (building on the Phase 4 renderer):
 
-1. **Output profiles** stored in the project: 9:16 1080×1920 (reels/shorts), 1:1 1080×1080,
-   4:5 1080×1350, 16:9 1920×1080, custom; frame rate (default 30). **Project Settings**
-   dialog (name, profile, fit mode for mismatched footage: fit with bars / fill by
-   cropping, export folder). Timeline preview shows the chosen frame shape.
-2. **Render compiler** (pure `core`/`media` code, unit-tested): timeline → one FFmpeg
-   command. Per clip: trim, scale/pad or crop to the profile, constant frame rate,
-   rotation handled; images → still video of the clip duration; clips without sound get
-   silence so audio stays in sync; concat.
-3. **Export dialog**: file name/location (default `<project>/exports`), quality preset
-   (e.g. Draft/Standard/High → x264 `veryfast`/`faster` + CRF), encoder (libx264, or a
-   detected hardware encoder), never overwrites without asking, disk-space check.
-4. **Render job**: background, progress from `-progress pipe:1`, cancel (partial file
-   removed), result verified with FFprobe (duration, size, streams), "Open folder".
-5. Tests: compiler unit tests; integration tests that render tiny projects (video +
-   image + rotated clip, different profiles) and verify the output with FFprobe.
+1. **Text overlays** on an overlay track: text, font, size, colour, outline/shadow,
+   background box, position (9-point grid + offset), start/duration. Rendered by Qt to
+   transparent PNGs (full Unicode shaping, any installed font, right-to-left scripts) and
+   composited by FFmpeg with `overlay` — no text or paths inside filter strings.
+2. **Logo/watermark overlay** (user's image, position, size, opacity, whole video or
+   time range).
+3. **Simple animations**: fade in/out, slide in for overlays.
+4. **More transitions**: fade through black, wipe/slide variants from `xfade`; fade in at
+   the start / fade out at the end of the video.
+5. **Properties panel** (right dock): edit the selected clip (In/Out, image duration,
+   transition) or overlay numerically.
+6. **Preview monitor in the output frame** (Fit/Fill as exported) with overlays drawn
+   approximately; Preview Render stays the exact check.
+7. Project schema v4 with migration; tests: overlay layout/PNG generation (unit), real
+   renders with text in several scripts checked by frame sampling (integration), UI tests.

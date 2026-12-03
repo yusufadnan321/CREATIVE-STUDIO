@@ -4,8 +4,10 @@ A :class:`Clip` is a *range of a media item* — it never copies or changes the 
 file. For video (and audio) the range is ``start``–``end`` in source seconds. For a
 still image ``start`` is always 0 and ``end`` is how long the image is shown.
 
-Clips play back-to-back in list order; there are no gaps. Positions on the timeline
-are therefore derived from the order and the clip durations, never stored.
+Clips play back-to-back in list order; there are no gaps. Each clip also says how it
+goes over to the *next* clip: a cut, or a crossfade of a few seconds during which the
+two clips overlap. Positions on the timeline are derived from the order, the clip
+durations and the crossfades, never stored.
 
 Pure data + logic: no Qt, no I/O. All edits that should be undoable go through
 :mod:`creative_studio.core.commands`.
@@ -23,6 +25,11 @@ MIN_CLIP_DURATION = 0.1          # seconds; shorter clips are not useful and har
 DEFAULT_IMAGE_DURATION = 3.0     # seconds a still image is shown when first added
 MAX_IMAGE_DURATION = 3600.0
 TIMELINE_MEDIA_TYPES = frozenset({MediaType.VIDEO, MediaType.IMAGE})
+TRANSITION_CUT = "cut"
+TRANSITION_CROSSFADE = "crossfade"
+TRANSITIONS = (TRANSITION_CUT, TRANSITION_CROSSFADE)
+DEFAULT_TRANSITION_DURATION = 0.5
+MAX_TRANSITION_DURATION = 5.0
 
 
 class TimelineError(ValueError):
@@ -35,6 +42,8 @@ class Clip:
     start: float
     end: float
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    transition: str = TRANSITION_CUT                         # into the next clip
+    transition_duration: float = DEFAULT_TRANSITION_DURATION  # used for crossfades
 
     @property
     def duration(self) -> float:
@@ -42,14 +51,24 @@ class Clip:
 
     def to_dict(self) -> dict[str, Any]:
         return {"id": self.id, "media_id": self.media_id,
-                "start": round(self.start, 6), "end": round(self.end, 6)}
+                "start": round(self.start, 6), "end": round(self.end, 6),
+                "transition": self.transition, "transition_duration": round(self.transition_duration, 3)}
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Clip:
         start, end = float(data["start"]), float(data["end"])
         if start < 0 or end - start < MIN_CLIP_DURATION / 2:
             raise ValueError(f"invalid clip range {start}–{end}")
-        return cls(id=str(data["id"]), media_id=str(data["media_id"]), start=start, end=end)
+        transition = str(data.get("transition", TRANSITION_CUT))
+        if transition not in TRANSITIONS:
+            raise ValueError(f"unknown transition {transition!r}")
+        duration = clamp_transition(float(data.get("transition_duration", DEFAULT_TRANSITION_DURATION)))
+        return cls(id=str(data["id"]), media_id=str(data["media_id"]), start=start, end=end,
+                   transition=transition, transition_duration=duration)
+
+
+def clamp_transition(seconds: float) -> float:
+    return round(min(max(seconds, MIN_CLIP_DURATION), MAX_TRANSITION_DURATION), 3)
 
 
 def clamp_range(media_type: MediaType, media_duration: float | None, start: float, end: float) -> tuple[float, float]:
@@ -93,7 +112,26 @@ class Timeline:
     # ------------------------------------------------------------ queries
     @property
     def duration(self) -> float:
-        return sum(c.duration for c in self.clips)
+        return sum(c.duration for c in self.clips) - sum(self.overlap(i) for i in range(len(self.clips)))
+
+    def overlap(self, index: int) -> float:
+        """Seconds clip ``index`` and the next clip overlap (0 for a cut or the last clip).
+
+        A crossfade never takes more than half of either clip, so the two transitions at
+        both ends of a short clip can never overlap each other.
+        """
+        if index >= len(self.clips) - 1 or self.clips[index].transition != TRANSITION_CROSSFADE:
+            return 0.0
+        a, b = self.clips[index], self.clips[index + 1]
+        return round(min(a.transition_duration, a.duration / 2, b.duration / 2), 6)
+
+    def positions(self) -> list[float]:
+        """Timeline start of every clip."""
+        starts, t = [], 0.0
+        for index, clip in enumerate(self.clips):
+            starts.append(t)
+            t += clip.duration - self.overlap(index)
+        return starts
 
     def __len__(self) -> int:
         return len(self.clips)
@@ -109,22 +147,23 @@ class Timeline:
 
     def start_of(self, index: int) -> float:
         """Timeline position (seconds) where clip ``index`` begins."""
-        return sum(c.duration for c in self.clips[:index])
+        return self.positions()[index]
 
     def clip_at(self, position: float) -> tuple[int, float] | None:
         """(clip index, offset into that clip) at a timeline position, or None if empty.
 
-        Positions before 0 map to the first clip; at or after the end, to the end of
-        the last clip.
+        During a crossfade the incoming clip is reported. Positions before 0 map to the
+        first clip; at or after the end, to the end of the last clip.
         """
         if not self.clips:
             return None
-        t = 0.0
-        for index, clip in enumerate(self.clips):
-            if position < t + clip.duration:
-                return index, max(0.0, position - t)
-            t += clip.duration
-        return len(self.clips) - 1, self.clips[-1].duration
+        if position >= self.duration:
+            return len(self.clips) - 1, self.clips[-1].duration
+        index = 0
+        for i, start in enumerate(self.positions()):
+            if position >= start:
+                index = i
+        return index, max(0.0, position - self.positions()[index])
 
     def media_ids(self) -> set[str]:
         return {c.media_id for c in self.clips}
@@ -171,6 +210,17 @@ class Timeline:
             raise TimelineError(f"invalid range {start}–{end}")
         old = clip.start, clip.end
         clip.start, clip.end = start, end
+        return old
+
+    def set_transition(self, clip_id: str, kind: str, duration: float) -> tuple[str, float]:
+        """Change how a clip goes over to the next one. Returns the previous setting."""
+        clip = self.find(clip_id)
+        if clip is None:
+            raise TimelineError(f"no clip {clip_id}")
+        if kind not in TRANSITIONS:
+            raise TimelineError(f"unknown transition {kind}")
+        old = clip.transition, clip.transition_duration
+        clip.transition, clip.transition_duration = kind, clamp_transition(duration)
         return old
 
     # ------------------------------------------------------ serialization

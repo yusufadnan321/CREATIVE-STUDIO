@@ -65,3 +65,9 @@ class EditError(CreativeStudioError):
     """A timeline edit is not possible (e.g. no project, unsupported media)."""
 
     default_user_message = "This edit is not possible."
+
+
+class RenderError(CreativeStudioError):
+    """A video could not be rendered (nothing to render, missing media, FFmpeg failed)."""
+
+    default_user_message = "The video could not be rendered."

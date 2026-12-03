@@ -19,6 +19,7 @@ from creative_studio.services.jobs import JobManager
 from creative_studio.services.media_library import MediaLibraryService
 from creative_studio.services.playback import PreviewBackend
 from creative_studio.services.project_service import ProjectService
+from creative_studio.services.render_service import RenderService
 from creative_studio.services.timeline_service import TimelineService
 from creative_studio.storage.paths import AppPaths
 from creative_studio.storage.settings import AppSettings, SettingsStore, push_recent
@@ -62,12 +63,16 @@ class AppContext:
     media: MediaLibraryService
     timeline: TimelineService = None              # type: ignore[assignment]  # set in __post_init__
     preview_backend: Callable[[], PreviewBackend | None] = None   # type: ignore[assignment]
+    render: RenderService = None                  # type: ignore[assignment]
 
     def __post_init__(self) -> None:
         if self.timeline is None:
             self.timeline = TimelineService(self.projects)
         if self.preview_backend is None:
             self.preview_backend = preview_backend_from(tools_from(self.environment))
+        if self.render is None:
+            self.render = RenderService(self.projects, self.jobs, tools_from(self.environment),
+                                        lambda: self.environment.status.encoders)
 
     @classmethod
     def create(cls, base_paths: AppPaths, settings_store: SettingsStore, settings: AppSettings) -> AppContext:

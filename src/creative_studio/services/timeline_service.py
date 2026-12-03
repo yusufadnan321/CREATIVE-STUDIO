@@ -15,11 +15,21 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from creative_studio.core.commands import AddClips, Command, MoveClip, RemoveClips, SetClipRange, UndoStack
-from creative_studio.core.media import MediaItem
+from creative_studio.core.commands import (
+    AddClips,
+    Command,
+    MoveClip,
+    RemoveClips,
+    SetClipRange,
+    SetTransition,
+    UndoStack,
+)
+from creative_studio.core.media import MediaItem, MediaType
 from creative_studio.core.project import Project
 from creative_studio.core.timeline import (
+    TRANSITIONS,
     Clip,
+    Timeline,
     TimelineError,
     check_media_for_timeline,
     clamp_range,
@@ -95,6 +105,13 @@ class TimelineService:
             project = self._projects.project
             return project.find(media_id) if project else None
 
+    def timeline_copy(self) -> Timeline:
+        """A snapshot of the whole timeline (clips copied), e.g. for positions or rendering."""
+        return Timeline(self.clips())
+
+    def positions(self) -> list[float]:
+        return self.timeline_copy().positions()
+
     def clips_using(self, media_ids: list[str]) -> int:
         wanted = set(media_ids)
         return sum(c.media_id in wanted for c in self.clips())
@@ -113,6 +130,8 @@ class TimelineService:
                 try:
                     check_media_for_timeline(item)
                     start, end = default_range(item)
+                    if item.media_type is MediaType.IMAGE:
+                        end = project.settings.default_image_duration
                 except TimelineError:
                     reason = ("Audio files go on audio tracks (coming in a later phase)."
                               if item.media_type.value == "audio" else "Its length is unknown.")
@@ -170,6 +189,18 @@ class TimelineService:
                 label = "Change Image Duration" if item.media_type.value == "image" else "Trim Clip"
                 self._push(SetClipRange(clip_id, start, end, label))
             return start, end
+
+    def set_transition(self, clip_ids: list[str], kind: str, duration: float) -> None:
+        """Set the transition *to the next clip* for the given clips (one undo step)."""
+        if kind not in TRANSITIONS:
+            raise EditError(f"unknown transition {kind}", user_message="Unknown transition.")
+        with self._projects.lock:
+            timeline = self._require_project().timeline
+            ids = [c for c in clip_ids if timeline.find(c) is not None]
+            changed = [c for c in ids if (timeline.find(c).transition, timeline.find(c).transition_duration)
+                       != (kind, duration)]
+            if changed:
+                self._push(SetTransition(changed, kind, duration))
 
     def purge_media(self, media_ids: list[str]) -> int:
         """Remove every clip that uses these media items (they are leaving the project).

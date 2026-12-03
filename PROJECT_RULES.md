@@ -50,6 +50,13 @@ These rules are permanent and apply to every phase.
 7. External processes are launched with argument lists (`subprocess` without
    `shell=True`). User-supplied paths are never interpolated into shell strings.
 8. Logging uses a redaction filter for registered secrets and key-like patterns.
+9. FFmpeg commands: file paths only as separate arguments with a `file:` prefix (never
+   inside filter strings); filter graphs contain only generated numbers and labels and
+   are passed as a file; image inputs disable pattern expansion. User text (e.g. titles)
+   is never placed in a filter string — it is rendered to an image first.
+10. Renders write to a working folder inside the project cache, are verified with
+    FFprobe, and only then move to the destination. Cancelled or failed renders leave no
+    partial files. An output path may never be one of the project's original media files.
 
 ## 4. Development process rules
 

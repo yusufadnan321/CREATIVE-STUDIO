@@ -68,6 +68,7 @@ class ClipView:
     source_in: float
     missing: bool = False
     thumbnail: Path | None = None
+    overlap_next: float = 0.0  # seconds of crossfade into the next clip (0 = cut)
 
 
 def parse_media_ids(data: bytes) -> list[str]:
@@ -116,7 +117,7 @@ class TimelineView(QWidget):
 
     @property
     def duration(self) -> float:
-        return self._clips[-1].start + self._clips[-1].duration if self._clips else 0.0
+        return max((c.start + c.duration for c in self._clips), default=0.0)
 
     def selected_ids(self) -> list[str]:
         return list(self._selected)
@@ -175,7 +176,8 @@ class TimelineView(QWidget):
     def clip_at(self, pos: QPointF) -> ClipView | None:
         if not TRACK_TOP <= pos.y() <= TRACK_TOP + TRACK_HEIGHT:
             return None
-        return next((c for c in self._clips if self.clip_rect(c).contains(pos)), None)
+        # Inside a crossfade the later (incoming) clip is drawn on top, so it wins.
+        return next((c for c in reversed(self._clips) if self.clip_rect(c).contains(pos)), None)
 
     def insert_index_at(self, x: float) -> int:
         """Gap index (0…n) nearest to x: before the first clip whose middle is right of x."""
@@ -320,6 +322,9 @@ class TimelineView(QWidget):
             rect = self.clip_rect(clip)
             if rect.right() >= event.rect().left() - 2 and rect.left() <= event.rect().right() + 2:
                 self._paint_clip(painter, clip, rect)
+        for index, clip in enumerate(self._clips[:-1]):
+            if clip.overlap_next > 0:
+                self._paint_crossfade(painter, self._clips[index + 1].start, clip.overlap_next)
         if self._drop_index is not None:
             x = self.x_for(self._clips[self._drop_index].start) if self._drop_index < len(self._clips) \
                 else self.x_for(self.duration)
@@ -332,6 +337,18 @@ class TimelineView(QWidget):
             painter.setPen(QPen(palette.highlight().color(), 1))
             painter.drawRect(self.rect().adjusted(0, 0, -1, -1))
         painter.end()
+
+    def _paint_crossfade(self, painter: QPainter, start: float, length: float) -> None:
+        """Marker over the stretch where two clips blend: a shaded band with an X."""
+        rect = QRectF(self.x_for(start), TRACK_TOP + 1, max(4.0, length * self._pps), TRACK_HEIGHT - 2)
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(QColor("#ffca28"), 1.5))
+        painter.setBrush(QColor(255, 202, 40, 70))
+        painter.drawRect(rect)
+        painter.drawLine(rect.topLeft(), rect.bottomRight())
+        painter.drawLine(rect.bottomLeft(), rect.topRight())
+        painter.restore()
 
     def _tick_step(self) -> float:
         for step in _TICK_STEPS:

@@ -27,6 +27,7 @@ from creative_studio.ui.panels.media_library_panel import MediaLibraryPanel
 from creative_studio.ui.panels.placeholder import placeholder_dock
 from creative_studio.ui.panels.preview_panel import PreviewPanel
 from creative_studio.ui.panels.timeline_panel import TimelinePanel
+from creative_studio.ui.render_controller import RenderController
 from creative_studio.ui.signals import EnvironmentSignals, ProjectSignals, TimelineSignals
 from creative_studio.ui.widgets.ffmpeg_status import FFmpegStatusLabel
 from creative_studio.ui.widgets.job_progress import JobProgressWidget
@@ -77,6 +78,9 @@ class MainWindow(QMainWindow):
             self.docks[name] = dock
         self.resizeDocks([media_dock], [520], Qt.Orientation.Horizontal)
         self._connect_editing()
+        self.renderer = RenderController(context, self)
+        self.renderer.status_message.connect(lambda text: self.statusBar().showMessage(text, 10000))
+        self.renderer.busy_changed.connect(lambda _busy: self.on_project_changed())
         self._default_state = QByteArray(self.saveState())
 
         self.job_progress = JobProgressWidget(context.jobs, self)
@@ -129,6 +133,19 @@ class MainWindow(QMainWindow):
         self.import_action = self._action("&Import Media…", self.media_panel.import_files_dialog,
                                           QKeySequence("Ctrl+I"), name="importAction")
         file_menu.addAction(self.import_action)
+        file_menu.addSeparator()
+        self.project_settings_action = self._action("Project &Settings…", self.renderer.edit_project_settings,
+                                                    name="projectSettingsAction")
+        file_menu.addAction(self.project_settings_action)
+        self.export_action = self._action("&Export Video…", self.renderer.export, QKeySequence("Ctrl+E"),
+                                          name="exportAction")
+        file_menu.addAction(self.export_action)
+        self.preview_render_action = self._action("&Preview Render (quick, low quality)",
+                                                  self.renderer.preview_render, QKeySequence("Ctrl+Shift+E"),
+                                                  name="previewRenderAction")
+        file_menu.addAction(self.preview_render_action)
+        self.cancel_render_action = self._action("&Cancel Render", self.renderer.cancel, name="cancelRenderAction")
+        file_menu.addAction(self.cancel_render_action)
         file_menu.addSeparator()
         file_menu.addAction(self._action("E&xit", self.close, QKeySequence.StandardKey.Quit, name="exitAction"))
 
@@ -184,12 +201,18 @@ class MainWindow(QMainWindow):
             title = f"{projects.project.name}{'*' if projects.is_dirty else ''} — {title}"
         self.setWindowTitle(title)
         for action in (self.save_action, self.close_action, self.import_action,
-                       self.recheck_media_action, self.clean_cache_action, self.add_to_timeline_action):
+                       self.recheck_media_action, self.clean_cache_action, self.add_to_timeline_action,
+                       self.project_settings_action):
             action.setEnabled(is_open)
+        rendering = self.renderer.busy
+        self.export_action.setEnabled(is_open and not rendering)
+        self.preview_render_action.setEnabled(is_open and not rendering)
+        self.cancel_render_action.setEnabled(rendering)
+        self.clean_cache_action.setEnabled(is_open and not rendering)   # would remove render working files
         self.update_undo_actions()
 
     def new_project(self) -> None:
-        if not self.maybe_save_changes():
+        if not self.confirm_stop_render() or not self.maybe_save_changes():
             return
         dialog = NewProjectDialog(self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
@@ -197,7 +220,7 @@ class MainWindow(QMainWindow):
         self._replace_project(lambda: self.context.projects.create(dialog.location(), dialog.project_name()))
 
     def open_project(self, path: Path | None = None) -> None:
-        if not self.maybe_save_changes():
+        if not self.confirm_stop_render() or not self.maybe_save_changes():
             return
         if path is None:
             start = self.context.settings.recent_projects[0] if self.context.settings.recent_projects \
@@ -211,6 +234,7 @@ class MainWindow(QMainWindow):
 
     def _replace_project(self, action, recent_path: Path | None = None) -> None:
         self.context.jobs.cancel_tag(MEDIA_JOB_TAG)   # never let old jobs touch the new project
+        self.renderer.cancel()
         try:
             action()
         except CreativeStudioError as exc:
@@ -236,7 +260,7 @@ class MainWindow(QMainWindow):
         return True
 
     def close_project(self) -> None:
-        if self.maybe_save_changes():
+        if self.confirm_stop_render() and self.maybe_save_changes():
             self.context.jobs.cancel_tag(MEDIA_JOB_TAG)
             self.context.projects.close()
             self.update_disk_warning()
@@ -250,6 +274,22 @@ class MainWindow(QMainWindow):
         if answer == QMessageBox.StandardButton.Save:
             return self.save_project()
         return answer == QMessageBox.StandardButton.Discard
+
+    def confirm_stop_render(self) -> bool:
+        """True if no render is running, or the user agrees to cancel it."""
+        if not self.renderer.busy:
+            return True
+        if not self.ask_stop_render():
+            return False
+        self.renderer.cancel()
+        return True
+
+    def ask_stop_render(self) -> bool:
+        answer = QMessageBox.question(
+            self, "Render running", "A render is still running. Cancel it?\n\n"
+            "The unfinished video is deleted; your project and media are not affected.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
+        return answer == QMessageBox.StandardButton.Yes
 
     def ask_save_changes(self, name: str) -> QMessageBox.StandardButton:
         return QMessageBox.question(
@@ -370,7 +410,7 @@ class MainWindow(QMainWindow):
         QMessageBox.warning(self, title, text)
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 (Qt naming)
-        if not self.maybe_save_changes():
+        if not self.confirm_stop_render() or not self.maybe_save_changes():
             event.ignore()
             return
         log.info("Main window closing")
@@ -378,4 +418,5 @@ class MainWindow(QMainWindow):
         self.preview.shutdown()
         self.media_panel.detach()
         self.job_progress.detach()
+        self.renderer.detach()
         super().closeEvent(event)

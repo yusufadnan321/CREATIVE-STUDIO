@@ -102,6 +102,16 @@ class ProjectService:
             except Exception:
                 log.exception("Project listener failed")
 
+    def update_settings(self, settings) -> None:
+        """Replace the project settings (output profile, defaults). Marks the project changed."""
+        with self.lock:
+            if self._project is None:
+                raise ProjectError("no project open", user_message="Open or create a project first.")
+            self._project.settings = settings
+            self._dirty = True
+        log.info("Project settings: %s", settings.output.describe())
+        self._notify()
+
     def mark_dirty(self) -> None:
         if not self._dirty:
             self._dirty = True

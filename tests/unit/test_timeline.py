@@ -165,7 +165,7 @@ def test_project_saves_and_restores_timeline():
     project.timeline.clips.append(Clip(media.id, 1.0, 4.0, id="clip1"))
     restored = Project.from_dict(project.to_dict())
     assert restored.timeline.clips == [Clip(media.id, 1.0, 4.0, id="clip1")]
-    assert project.to_dict()["schema_version"] == PROJECT_SCHEMA_VERSION == 2
+    assert project.to_dict()["schema_version"] == PROJECT_SCHEMA_VERSION == 3
 
 
 def test_version_1_project_is_migrated():

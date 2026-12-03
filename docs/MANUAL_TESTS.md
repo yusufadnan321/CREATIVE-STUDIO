@@ -76,3 +76,20 @@ Use a project with a few of **your own** phone videos, a photo and an MP3.
 | 3.16 | Rename an original file used on the timeline, Tools → Re-check Media Files | Timeline clip turns red "MISSING"; preview at that clip says "Media file missing" | ☐ pending user check |
 | 3.17 | Change "Preview 540p" to 360p and 720p while playing | Playback continues at the new size; choice remembered after restart | ☐ pending user check |
 | 3.18 | Open Task Manager while playing, then close the app | One `ffmpeg.exe` (+ `ffplay.exe`) while playing; none left after closing | ✅ scripted process count (assistant); ☐ optional |
+
+## Phase 4 — Rendering & export
+
+| # | Step | Expected | Result |
+|---|---|---|---|
+| 4.1 | File → Project Settings…, choose "Vertical 9:16", Fit, OK | Status bar shows "Output: 1080×1920 · 30 fps · vertical · Fit (black bars)"; title gets `*` | ✅ 2026-12-03 scripted real app + screenshot (assistant); ☐ user check |
+| 4.2 | Select a clip, Transition → Crossfade, length 0.8 s | Yellow ✕ marker between the clip and the next; total length shrinks by 0.8 s; Ctrl+Z restores the cut | ✅ scripted + screenshot (assistant); ☐ user check |
+| 4.3 | File → Export Video… → Standard → Export | Progress and Cancel in the status bar; app stays usable; result dialog with size, length, encoder; Play opens the video | ✅ scripted, 10.7 s video in 13 s (assistant); ☐ user check |
+| 4.4 | Export again to the same file name | "Replace file?" question; No keeps the old file; Yes replaces it | ✅ No path scripted (assistant); ☐ user check of Yes |
+| 4.5 | Start a High-quality export of a long timeline, press Cancel | Stops within about a second; "Render cancelled — no file was written"; no file in the folder | ✅ scripted, 0.7 s (assistant); ☐ user check |
+| 4.6 | **Watch the exported vertical video** in a normal player (Films & TV, VLC) and on a phone | Plays; correct order and trims; crossfades smooth; photo shown for its duration; portrait clip upright; black bars where shapes differ | ☐ **pending user check — the assistant only checked frames and FFprobe data** |
+| 4.7 | **Listen** to an export with sound | Sound present, in sync, crossfades between clip sounds; silent during photos | ☐ **pending user check — not verifiable by the assistant** |
+| 4.8 | Project Settings → Horizontal 16:9, Fill → export | 1920×1080 video, frame filled, edges cropped | ✅ scripted + frame sheet (assistant); ☐ user check |
+| 4.9 | File → Preview Render | Low-resolution video opens in the default player within seconds | ✅ file produced (960×540, 3.4 s) (assistant); ☐ user check that the player opens |
+| 4.10 | Rename an original used on the timeline, re-check media, Export | Export refused with the missing file name; nothing rendered | ✅ unit-tested (assistant); ☐ optional |
+| 4.11 | Close the app while rendering | Asked whether to cancel the render; No keeps the app open | ✅ UI test (assistant); ☐ optional |
+| 4.12 | On a PC with a working NVIDIA/Intel/AMD encoder: Re-check encoders, export with it | Encoder listed; export plays correctly | ☐ **not possible on the reference PC** |

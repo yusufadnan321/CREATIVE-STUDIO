@@ -140,3 +140,31 @@ def test_timeline_saved_and_restored(setup, tmp_path):
     assert [(c.id, c.media_id, c.start, c.end) for c in other.clips()] == [
         (b, image.id, 0.0, 4.0), (a, video.id, 1.5, 6.25)]
     assert not other.can_undo   # history is per session, not saved
+
+
+def test_set_transition_one_undo_step_and_positions(setup):
+    projects, timeline, (video, image, _), _ = setup
+    a = timeline.add_range(video.id, 0, 4)
+    b = timeline.add_range(image.id, 0, 2)
+    timeline.set_transition([a, b], "crossfade", 1.0)
+    assert [c.transition for c in timeline.clips()] == ["crossfade", "crossfade"]
+    assert timeline.undo_text == "Set Crossfade"
+    assert timeline.positions() == [0.0, 3.0] and timeline.duration() == pytest.approx(5.0)
+    depth = timeline.can_undo
+    timeline.set_transition([a], "crossfade", 1.0)            # no change → no undo step
+    assert timeline.undo_text == "Set Crossfade" and depth
+    timeline.undo()
+    assert [c.transition for c in timeline.clips()] == ["cut", "cut"]
+    with pytest.raises(EditError):
+        timeline.set_transition([a], "spin", 1.0)
+    timeline.set_transition(["ghost"], "crossfade", 1.0)      # unknown ids are ignored
+    assert timeline.timeline_copy().clips[0].id == a
+
+
+def test_new_images_use_project_default_duration(setup):
+    from creative_studio.core.output import ProjectSettings
+
+    projects, timeline, (video, image, _), _ = setup
+    projects.update_settings(ProjectSettings(default_image_duration=5.5))
+    timeline.add_media([image.id])
+    assert ranges(timeline) == [(image.id, 0.0, 5.5)]

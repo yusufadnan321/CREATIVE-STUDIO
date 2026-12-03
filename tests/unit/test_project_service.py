@@ -66,7 +66,7 @@ def test_save_writes_backup_and_reopen(service, tmp_path):
 def test_project_file_is_readable_json_without_secrets(service, tmp_path):
     folder = service.create(tmp_path, "P")
     data = json.loads((folder / PROJECT_FILE_NAME).read_text(encoding="utf-8"))
-    assert data["format"] == "creative-studio-project" and data["schema_version"] == 2
+    assert data["format"] == "creative-studio-project" and data["schema_version"] == 3
     assert data["timeline"] == {"clips": []}
     text = json.dumps(data).lower()
     assert not any(word in text for word in ("api_key", "password", "token"))

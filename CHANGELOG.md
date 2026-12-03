@@ -2,6 +2,51 @@
 
 All notable changes are recorded here, grouped by phase.
 
+## Phase 4 — Video editing & rendering engine (2026-12-03)
+
+### Added
+- `core/output.py`: `OutputProfile` (size, frame rate, Fit/Fill), presets,
+  `ProjectSettings` (output profile, default image duration).
+- Transitions: `Clip.transition` / `transition_duration` (cut, crossfade),
+  `Timeline.overlap()` / `positions()`, `SetTransition` command,
+  `TimelineService.set_transition()` / `positions()` / `timeline_copy()`.
+- `media/render.py`: render plan, filter-graph and argument builders, quality presets
+  (Draft/Standard/High/Preview), encoder choice and per-encoder arguments, progress
+  parser, cancellable FFmpeg runner.
+- `services/render_service.py`: export and preview render jobs, working folder,
+  disk-space check, FFprobe verification, safe delivery, overwrite protection.
+- `ProjectService.update_settings()`; `AppContext.render`; `errors.RenderError`.
+- UI: `ui/render_controller.py`, `ui/dialogs/project_settings_dialog.py`,
+  `ui/dialogs/export_dialog.py`; File menu: Project Settings…, Export Video… (Ctrl+E),
+  Preview Render (Ctrl+Shift+E), Cancel Render; transition controls and context-menu
+  items in the timeline; crossfade markers on the timeline.
+- Tests: `test_output_and_transitions`, `test_render`, `test_render_service`,
+  `test_render_real` (real end-to-end renders verified with FFprobe), `test_render_ui`;
+  transition tests in `test_timeline_service`. Total 345 tests.
+- `docs/MANUAL_TESTS.md`: Phase 4 checklist.
+
+### Changed
+- Project format **schema version 3** (adds `settings` and clip transitions); v1/v2
+  projects are migrated on open. Older app versions refuse v3 projects with a clear
+  "newer version" message.
+- Timeline duration and clip positions account for crossfade overlaps (timeline view,
+  preview playlist, playback prefetch).
+- Photos added to the timeline use the project's default image duration.
+- Closing the app, opening/creating/closing a project while a render runs asks first
+  and cancels the render.
+
+### Decisions
+- One FFmpeg pass with a generated filter graph (file), frame-exact durations, common
+  time base; render into the project cache, verify with FFprobe, then move — see
+  `PROJECT_RULES.md` §3.9–3.10.
+- libx264 is always the default; hardware encoders are offered only after a successful
+  test encode and are never chosen automatically.
+- The preview monitor shows crossfades as cuts (lightweight preview); Preview Render
+  gives the exact result.
+
+### Dependencies
+- None added.
+
 ## Phase 3 — Preview, trimming & timeline (2026-12-02)
 
 ### Added

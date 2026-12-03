@@ -320,8 +320,8 @@ class PlaybackEngine:
         next_index = index + 1
         if self._prefetch is not None or next_index >= len(self._segments):
             return
-        segment, upcoming = self._segments[index], self._segments[next_index]
-        if segment.end - position > PREFETCH_S or upcoming.media_type is not MediaType.VIDEO \
+        upcoming = self._segments[next_index]
+        if upcoming.start - position > PREFETCH_S or upcoming.media_type is not MediaType.VIDEO \
                 or not upcoming.available:
             return
         backend = self._backend()

@@ -82,6 +82,25 @@ class SetClipRange(Command):
         timeline.set_range(self.clip_id, *self.old)
 
 
+class SetTransition(Command):
+    """Set the transition to the next clip for one or more clips."""
+
+    def __init__(self, clip_ids: list[str], kind: str, duration: float) -> None:
+        self.clip_ids = list(dict.fromkeys(clip_ids))
+        self.kind, self.duration = kind, duration
+        self.old: dict[str, tuple[str, float]] = {}
+        self.text = "Set Crossfade" if kind == "crossfade" else "Set Cut"
+
+    def redo(self, timeline: Timeline) -> None:
+        self.old = {}
+        for clip_id in self.clip_ids:
+            self.old[clip_id] = timeline.set_transition(clip_id, self.kind, self.duration)
+
+    def undo(self, timeline: Timeline) -> None:
+        for clip_id, (kind, duration) in self.old.items():
+            timeline.set_transition(clip_id, kind, duration)
+
+
 class UndoStack:
     """Linear history. Pushing after an undo discards the redo branch."""
 
