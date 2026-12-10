@@ -1,3 +1,4 @@
 # Runtime dependencies (pinned). Install with: pip install -r requirements.txt
 # FFmpeg/FFprobe are external programs, not pip packages — see README.md.
 PySide6-Essentials==6.12.0
+keyring==25.7.0              # API keys in Windows Credential Manager (Phase 7)

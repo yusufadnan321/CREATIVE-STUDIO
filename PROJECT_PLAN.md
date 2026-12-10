@@ -190,13 +190,13 @@ before the next phase begins.
 | 4 | Video editing & rendering engine | **(complete)** Output profiles (9:16, 16:9, 1:1, 4:5, custom size, frame rate, Fit/Fill) in Project Settings; cut and crossfade transitions; timeline → FFmpeg render (trims, mixed video/images, configurable image duration, scale/pad/crop, silence for silent clips, `xfade`/`acrossfade`); H.264/AAC MP4 with libx264 by default and detected hardware encoders optional; quality presets; low-quality preview render; progress, cancel, error display; working files separate; FFprobe verification; never overwrite without approval; project schema v3 |
 | 5 | Text, graphics, branding & audio | **(complete)** Text overlays rendered by Qt to transparent PNGs (HarfBuzz shaping: Bangla conjuncts, mixed Bangla/English, automatic Bangla font fallback), font/size/colour/alignment/outline/shadow/background panel/wrap, 9-point + exact positioning, start/duration/fades/opacity; built-in Title/Subtitle/Caption/Lower-third styles and user-saved reusable styles; logos and transparent PNG images; shapes (bar, rectangle, ellipse); background music (trim, start, volume, fades) mixed with the original sound; per-clip volume/mute; audio mix (video sound vs. music); brand profiles (name, logo copy, 5 colours, heading/body font) shared by all projects, chosen per project or none, "Apply Brand to Text"; Properties panel; overlay and music lanes; FFmpeg compositing (`overlay`, alpha fades) and mixing (`amix`, `adelay`, `afade`, limiter); project schema v4 |
 | 6 | Approval & export workflow | **(complete)** Review & Export window: export presets (9:16, 16:9, 1:1, 4:5 with configurable resolution, frame rate, fit, quality; built-in + user presets), low-resolution watermarked preview played inside the app, approve / request changes (checklist kept with the project) / back to editing, approval required before the final render (setting, on by default) and bound to a content fingerprint of exactly what was previewed, distinct final export with progress and cancel, never overwrite without asking, export history per project, free-space checks before and during rendering with clear disk-full handling, no publishing or uploading; project schema v5 |
+| 7 | AI & external API integration | **(complete)** Optional, provider-neutral AI layer: `AIProvider` interface, adapters for OpenAI, Anthropic, Google Gemini and OpenAI-compatible endpoints (plain HTTPS with the standard library, no SDKs), adapter and task registries for future providers; AI Providers dialog (add/edit/remove, enable/disable, default, test connection, model per task, limits); API keys only in Windows Credential Manager via `keyring` (no plaintext fallback); seven suggestion tasks; two-step consent (build locally → show exactly what is sent, to whom → send that request once); daily request/token limits; clear provider errors; the editor works with AI disabled |
 
 Later phases are written by the user, one at a time; no later phase is planned here.
 Ideas noted during earlier phases (not scheduled, not a commitment): more transition
 types, fades from/to black, overlay motion, a layer-aware preview monitor and dragging
 overlays, voice-over and ducking, loudness normalisation, proxies and a render queue,
-templates, the provider/AI integration framework with OS credential storage and consent,
-local analysis, version history, packaging, extensions.
+templates, local analysis, version history, packaging, extensions.
 
 Phases may be split further when a phase proves too large; scope changes are recorded
 in this file and in `CHANGELOG.md`. The user may redefine a phase's scope; the roadmap is
@@ -208,7 +208,7 @@ defined it — combined text/graphics, brand profiles and background music/mixin
 former "Audio" phase keeps only the advanced audio work, the former "Templates & brand
 profiles" phase keeps templates, and the remaining transitions and overlay animation
 moved to Phase 6; Phase 6 — as the user defined it — became the approval and export
-workflow, and from then on the user writes every phase brief).
+workflow, and from then on the user writes every phase brief; Phase 7 is the user's AI and external API integration brief).
 
 ## 7. Phase 6 — Approval & export workflow (as implemented)
 
@@ -262,3 +262,61 @@ Design:
 
 Not included: publishing or uploading of any kind (by rule), batch export of several
 presets at once, side-by-side comparison of two previews.
+
+## 8. Phase 7 — AI & external API integration (as implemented)
+
+The user's brief: an extensible, optional AI integration — a common provider interface
+with separate adapters (OpenAI, Google Gemini, Anthropic, OpenAI-compatible endpoints),
+future providers without touching the editing engine; settings for provider, key,
+model, base URL, organization/project, limits; add/edit/remove/enable/disable/test/
+default/model per task; keys only in Windows Credential Manager, never in project JSON,
+source control or logs, no silent plaintext fallback; tasks for creative suggestions,
+video structure, captions, titles, scene descriptions, editing recommendations and social
+media ideas; explain and ask before sending anything; no automatic or paid calls without
+approval; clear provider errors; the app keeps working with every provider disabled.
+
+Design:
+
+- **`ai/` package (no Qt):** `base.py` (`ProviderKind`, `ProviderConfig` — no key field —,
+  `UsageLimits`, `AIRequest`/`AIImage`/`AIResponse`, the `AIProvider` protocol:
+  `list_models()` and `complete()`); `http.py` (one JSON-over-HTTPS helper on
+  `urllib.request`, HTTP status → error category, provider message extraction with
+  redaction); `adapters/` (one module per API format); `registry.py` (`KindInfo` per
+  provider type: label, factory, default URL, key required, org/project fields, suggested
+  model; `register_kind()` adds a provider type); `tasks.py` (tasks as data,
+  `register_task()`, `build_prompt()` — pure, only ticked information); `consent.py`
+  (`PreparedRequest` with endpoint, host, local/external, size estimates and a digest).
+- **Why no SDKs:** the user chose plain HTTPS with the standard library: three REST
+  formats are small, one dependency (`keyring`) instead of three SDKs, and every byte
+  sent is built by our code, which makes the "show exactly what is sent" rule
+  verifiable.
+- **REST formats used:** OpenAI `POST /chat/completions` (Bearer key,
+  `max_completion_tokens`; compatible endpoints `max_tokens`), images as data URLs;
+  Anthropic `POST /v1/messages` (`x-api-key`, `anthropic-version: 2023-06-01`), images
+  as base64 blocks, `stop_reason` `refusal`/`max_tokens` handled; Gemini
+  `POST /v1beta/models/{model}:generateContent` (`x-goog-api-key` header — the key never
+  goes in the URL), `inline_data` images, `promptFeedback.blockReason`/`finishReason`
+  handled. *Test Connection* = the model list endpoint of each API.
+- **Keys:** `storage/credentials.py` wraps `keyring` (service "CreativeStudio AI", user =
+  provider id). Backends with priority ≤ 0 or named fail/null/plaintext/chainer are
+  refused with an explanation; there is no fallback. Keys are registered with the log
+  redaction filter when read or saved.
+- **Settings and usage:** `storage/ai_config.py` — `ai_providers.json` (providers, default,
+  task choices; no keys) and `ai_usage.json` (requests and tokens per provider per day,
+  60 days kept), both written atomically.
+- **`AIService`** (`services/ai_service.py`): provider CRUD (a key is saved first; if that
+  fails nothing changes), default and per-task resolution, `test_connection()` (job),
+  `project_snapshot()` (file names only, never folders), **`prepare()`** (job; still
+  images by FFmpeg ≤ 512 px; input-size limit; *no network*), **`send(prepared,
+  approved_digest)`** (refused unless the digest matches, once per prepared request,
+  provider still enabled, daily limits; counts usage even if the user cancelled while
+  waiting).
+- **UI:** `ui/ai_controller.py` (menu actions, prompts replaced in tests),
+  `ui/dialogs/ai_providers_dialog.py` (`AIProvidersDialog`, `ProviderEditor`),
+  `ui/dialogs/ai_assistant_dialog.py` (`AIAssistantWindow`, `ConsentDialog`), **AI** menu
+  (AI Assistant… Ctrl+Shift+A, AI Providers…). "Add Selected as Text…" goes through the
+  normal text editor (`OverlayController.add_text(style, text)`).
+
+Not included: automatic analysis of footage, audio transcription, image generation,
+streaming answers, applying AI suggestions to the timeline automatically, cost
+estimation in money (prices are unknown to the app and change).

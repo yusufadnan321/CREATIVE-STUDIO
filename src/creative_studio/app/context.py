@@ -15,6 +15,7 @@ from pathlib import Path
 from creative_studio.graphics.overlay_renderer import rasterize
 from creative_studio.media.ffmpeg_locator import FFmpegInfo, FFmpegLocator
 from creative_studio.media.preview import FFmpegPreviewBackend
+from creative_studio.services.ai_service import AIService
 from creative_studio.services.brand_service import BrandService
 from creative_studio.services.environment import EnvironmentService
 from creative_studio.services.jobs import JobManager
@@ -24,6 +25,8 @@ from creative_studio.services.project_service import ProjectService
 from creative_studio.services.render_service import RenderService
 from creative_studio.services.review_service import ReviewService
 from creative_studio.services.timeline_service import TimelineService
+from creative_studio.storage.ai_config import AIConfigStore, UsageStore
+from creative_studio.storage.credentials import CredentialStore
 from creative_studio.storage.library_files import BrandStore, PresetStore, StyleStore
 from creative_studio.storage.paths import AppPaths
 from creative_studio.storage.settings import AppSettings, SettingsStore, push_recent
@@ -70,6 +73,7 @@ class AppContext:
     render: RenderService = None                  # type: ignore[assignment]
     brands: BrandService = None                   # type: ignore[assignment]
     review: ReviewService = None                  # type: ignore[assignment]
+    ai: AIService = None                          # type: ignore[assignment]  # optional features
 
     def __post_init__(self) -> None:
         if self.timeline is None:
@@ -85,6 +89,10 @@ class AppContext:
         if self.review is None:
             self.review = ReviewService(self.projects, self.render, lambda: self.settings,
                                         PresetStore(self.base_paths.presets_file))
+        if self.ai is None:
+            self.ai = AIService(AIConfigStore(self.base_paths.ai_providers_file),
+                                UsageStore(self.base_paths.ai_usage_file), CredentialStore(), self.jobs,
+                                self.projects, tools_from(self.environment))
 
     @classmethod
     def create(cls, base_paths: AppPaths, settings_store: SettingsStore, settings: AppSettings) -> AppContext:

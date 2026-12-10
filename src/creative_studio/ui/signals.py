@@ -72,3 +72,11 @@ class ReviewSignals(QObject):
     def __init__(self, review, parent: QObject | None = None) -> None:
         super().__init__(parent)
         review.add_listener(self.changed.emit)
+
+
+class AISignals(QObject):
+    changed = Signal()  # providers, default provider or task choices changed
+
+    def __init__(self, ai, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        ai.add_listener(self.changed.emit)

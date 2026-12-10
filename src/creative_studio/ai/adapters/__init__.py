@@ -1,1 +1,1 @@
-"""One adapter module per external provider. Populated in Phase 10 (integration framework)."""
+"""One adapter per provider; see ``ai.registry`` for how they are chosen."""

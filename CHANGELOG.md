@@ -2,6 +2,50 @@
 
 All notable changes are recorded here, grouped by phase.
 
+## Phase 7 — AI & external API integration (2026-12-11)
+
+### Added
+- `ai/` package: `base.py` (provider interface and types), `http.py` (JSON over HTTPS with
+  the standard library, error mapping), `adapters/openai_adapter.py` (OpenAI and
+  OpenAI-compatible), `adapters/anthropic_adapter.py`, `adapters/gemini_adapter.py`,
+  `registry.py` (provider types), `tasks.py` (seven tasks, prompt builder),
+  `consent.py` (`PreparedRequest`).
+- `storage/credentials.py` (`CredentialStore`: Windows Credential Manager via `keyring`,
+  no plaintext fallback), `storage/ai_config.py` (`ai_providers.json`, `ai_usage.json`),
+  `AppPaths.ai_providers_file` / `ai_usage_file`; `errors.CredentialError`, `errors.AIError`.
+- `media/stills.py`: small JPEG stills for requests that include images.
+- `services/ai_service.py`: `AIService` (`AppContext.ai`).
+- UI: **AI** menu — *AI Assistant…* (Ctrl+Shift+A) and *AI Providers…*;
+  `ui/ai_controller.py`, `ui/dialogs/ai_providers_dialog.py`,
+  `ui/dialogs/ai_assistant_dialog.py` (assistant + consent dialog); `AISignals`.
+- Tests: `tests/fake_ai_server.py` (local fake provider), `test_ai_adapters`,
+  `test_ai_storage`, `test_ai_service`, `test_ai_ui`, `test_ai_stills_real`,
+  `test_credentials_real` (opt-in); an autouse fixture keeps every test away from the
+  real Credential Manager. Total 517 passed + 1 skipped.
+- `docs/MANUAL_TESTS.md`: Phase 7 checklist, including the checks with a real key.
+
+### Changed
+- `OverlayController.add_text(style, text=None)`: can pre-fill the text editor (used by
+  "Add Selected as Text…").
+- `storage/library_files.py`: shared `_read_raw` / `_write_raw` helpers (atomic JSON).
+- `test_main_window`: the menu bar now has an AI menu.
+- `PROJECT_PLAN.md` §6 Phase 7 row and §8 design; `PROJECT_RULES.md` rules 3.12–3.15.
+
+### Fixed
+- Still frames at time 0 (photos) were empty with FFmpeg 9.1 because of `-ss 0`.
+
+### Decisions
+- Plain HTTPS with the standard library instead of provider SDKs (user's choice): one
+  new dependency, and the exact request shown to the user is the one our code sends.
+- Two-step consent: build locally → show everything → send exactly that request once
+  (digest check). Usage is counted even if the user cancels while waiting.
+- No real provider calls during development; the formats are tested against a local fake
+  server and must be confirmed by the user with a real key.
+
+### Dependencies
+- Added `keyring==25.7.0` (`requirements.txt`; `keyring>=25,<26` in `pyproject.toml`),
+  which brings small Windows helpers (`pywin32-ctypes`, `jaraco.*`). No AI SDKs.
+
 ## Phase 6 — Approval & export workflow (2026-12-10)
 
 ### Added

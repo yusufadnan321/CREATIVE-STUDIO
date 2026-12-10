@@ -30,7 +30,7 @@ def menu_titles(win):
 def test_title_menus_and_status(window):
     win = window()
     assert win.windowTitle() == f"{APP_NAME} {__version__}"
-    assert menu_titles(win) == ["File", "Edit", "View", "Tools", "Help"]
+    assert menu_titles(win) == ["File", "Edit", "View", "Tools", "AI", "Help"]
     assert win.statusBar().currentMessage() == "Ready"
     assert win.ffmpeg_status.text() == "FFmpeg: not checked"
 

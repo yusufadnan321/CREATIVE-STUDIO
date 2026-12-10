@@ -1,11 +1,11 @@
 # Implementation Status
 
-_Last updated: 2026-12-10_
+_Last updated: 2026-12-11_
 
 ## Current phase
 
-**Phase 6 — Approval & export workflow: complete.** Waiting for the user's Phase 7 brief
-and approval (the user writes every phase; no next phase is proposed).
+**Phase 7 — AI & external API integration: complete.** Waiting for the user's Phase 8
+brief and approval (the user writes every phase; no next phase is proposed).
 
 ## Completed
 
@@ -92,6 +92,62 @@ Issues found and fixed during Phase 3:
 | Render: overlay PNGs written to the job's working folder, looped still inputs, alpha fades, placed at their time with `overlay` (`eof_action=pass`); music inputs trimmed with `-ss/-t`, resampled, volume, `afade`, `adelay`, mixed with `amix normalize=0` + peak limiter; muted clips use silence; missing music files block the render with their names; everything cut at the video end, timings on whole frames | `media/render_layers.py`, `media/render.py`, `services/render_service.py` | ✅ unit + ✅ integration |
 | UI: overlay and music lanes under the video track (overlapping items stacked in rows; click/Ctrl+click select, double-click edit, Delete, context menu); second toolbar row (Add Text ▾ styles, Add Logo, Add Image…, Add Shape ▾, Add Music…); Edit menu actions (Ctrl+Shift+T, Ctrl+M); overlay editor with live preview over a video still (decoded in the background); music editor; **Properties** panel (clip volume/mute, item summary + Edit/Remove, audio mix, brand choice, Apply Brand to Text); **Tools → Brand Profiles…** (list, new, edit, delete, use in this project) | `ui/overlay_controller.py`, `ui/dialogs/overlay_dialog.py`, `ui/dialogs/music_dialog.py`, `ui/dialogs/brand_dialog.py`, `ui/panels/properties_panel.py`, `ui/panels/timeline_panel.py`, `ui/widgets/timeline_view.py`, `ui/main_window.py` | ✅ UI |
 
+### Phase 7 — AI & external API integration
+| Feature | Module | Tested |
+|---|---|---|
+| Provider-neutral interface (`AIProvider`: `list_models`, `complete`), config without keys, clamped usage limits, request/response types | `ai/base.py` | ✅ unit |
+| Adapters over plain HTTPS (standard library): **OpenAI**, **Anthropic**, **Google Gemini**, **OpenAI-compatible endpoints** (key optional, base URL required); images; usage; truncation; refusals/safety blocks; HTTP errors mapped to clear categories (auth, permission, not found, rate limit, quota/billing, bad request, server, network, timeout, blocked) with the provider's own message, key redacted | `ai/http.py`, `ai/adapters/*` | ✅ unit against a local fake server (no real provider) |
+| Registries: provider types (`register_kind`) and tasks (`register_task`) — new providers/tasks without touching the editor | `ai/registry.py`, `ai/tasks.py` | ✅ unit |
+| Seven tasks: creative suggestions, video structure, captions, titles, scene descriptions, editing recommendations, social media ideas; prompt contains only ticked information (file names without folders) | `ai/tasks.py` | ✅ unit |
+| API keys in **Windows Credential Manager** via `keyring`; insecure/missing backends refused with an explanation, **no plaintext fallback**; keys registered for log redaction | `storage/credentials.py` | ✅ unit (in-memory backend) + read-only check of the real backend (WinVaultKeyring) + optional real round trip (opt-in) |
+| Provider settings (`ai_providers.json`, no keys) and daily usage (`ai_usage.json`) | `storage/ai_config.py` | ✅ unit |
+| `AIService`: add/edit/remove/enable/disable/default, model per task, test connection, project snapshot, **prepare (no network) → approve → send exactly that request once**, daily request/token limits, input-size limit, usage recording, missing-key and disabled-provider errors | `services/ai_service.py` | ✅ unit |
+| Still images (≤ 512 px JPEG, one per clip) by FFmpeg, only when ticked; working files removed | `media/stills.py` | ✅ integration (real FFmpeg) |
+| UI: **AI** menu (AI Assistant… Ctrl+Shift+A, AI Providers…); providers dialog with Task Models tab and credential status; provider editor (password key field, keep/remove key, limits, Test Connection filling the model list); non-modal AI Assistant (task, provider/model, notes, include checkboxes, Review & Send…, progress + Cancel, answer, Copy, Add Selected as Text… through the normal text editor); **consent dialog** (destination local/external, model, included items, exact text, image thumbnails, size, usage, cost warning, Cancel default) | `ui/ai_controller.py`, `ui/dialogs/ai_providers_dialog.py`, `ui/dialogs/ai_assistant_dialog.py`, `ui/main_window.py` | ✅ UI + screenshots |
+
+### Test results (executed 2026-12-11)
+`.venv\Scripts\python -m pytest` → **517 passed, 1 skipped in ~90 s**
+(unit 372, UI 95, integration 51 incl. the skipped opt-in test).
+`python -m creative_studio --smoke-test` → exit code 0.
+
+Phase 7 tests (54 new):
+- Unit `test_ai_adapters` (20): exact request format of each API (URL, headers, body,
+  images, token parameter), answers and usage, model lists, HTTP 401/403/404/429
+  rate-limit/429 quota/402/400/500/529, key never in error messages, connection refused,
+  timeout, refusal/safety blocks for all three APIs, truncation, empty answers, bad
+  JSON, registry extension.
+- Unit `test_ai_storage` (9): limits clamping, config round trip, settings file without
+  key, damaged settings, usage per day, credential round trip, insecure backends
+  refused with nothing written anywhere, backend errors explained.
+- Unit `test_ai_service` (16): works with no provider, add/edit/disable/default/remove
+  (key deleted, task choices cleared), task choices, **key never in any file or log
+  record**, save refused when secure storage is unavailable, missing key reported
+  before anything is sent, local endpoint without key, connection test success/401/
+  unreachable, **prepare sends nothing and includes only ticked information**, **send
+  needs the approved digest and sends exactly that request once**, provider disabled or
+  removed after approval, daily request/token limits, input-size limit, provider
+  errors shown and not counted, FFmpeg needed for stills.
+- UI `test_ai_ui` (7): AI menu, assistant explains AI is optional and editing still works
+  with no provider; providers dialog add (compatible endpoint, URL validation, password
+  field) → edit keeps the key → disable/enable → test connection → task model →
+  remove (confirm No / Yes, key deleted); editor test fills models and shows 401 and
+  missing-key errors; unavailable secure storage explained and nothing saved; assistant
+  consent declined → nothing sent; approved → answer, lines, copy, Add as Text through
+  the editor; provider error, daily limit and removed key shown; consent dialog content
+  and Cancel default.
+- Integration `test_ai_stills_real` (2): real FFmpeg stills (photo and video, ≤ 512 px,
+  no files left), full flow with images shown in the consent dialog and exactly those
+  bytes received by the fake server, originals unchanged.
+- `test_credentials_real` (1, **skipped** unless `CREATIVE_STUDIO_TEST_REAL_KEYRING=1`):
+  real Credential Manager round trip with a dummy entry. **Not executed** in this phase.
+- Bug found by the real-FFmpeg test and fixed: `-ss 0` on a still image made FFmpeg 9.1
+  encode nothing (exit code 0, no file); stills at time 0 no longer pass `-ss`.
+
+**Not verified against live services:** no real OpenAI, Anthropic or Gemini request was
+made (no paid calls without approval). The request formats follow the providers' current
+public API documentation and are tested against a local fake server; the user's own
+check with a real key is in `docs/MANUAL_TESTS.md` (Phase 7).
+
 ### Phase 6 — Approval & export workflow
 | Feature | Module | Tested |
 |---|---|---|
@@ -104,7 +160,7 @@ Issues found and fixed during Phase 3:
 | Setting **Require approval of a preview before the final export** (default on); last preset remembered | `storage/settings.py`, `ui/dialogs/settings_dialog.py` | ✅ unit + UI |
 | UI: non-modal **Review & Export** window (format/preset + Manage Presets, Make Preview, in-app player with PREVIEW banner, coloured status, Approve, Request Changes, checklist, Back to Editing, separate final-export section with path/quality/encoder and *Render Final Video*, progress + Cancel, Export History); preset manager/editor; export history dialog (Play, Show Folder, Remove from History, missing files marked); File menu: Review & Export… (Ctrl+E), Make Preview (Ctrl+Shift+E), Cancel Render, Export History…; overwrite confirmation; the old Export dialog was replaced | `ui/dialogs/review_window.py`, `ui/widgets/review_player.py`, `ui/dialogs/preset_dialog.py`, `ui/dialogs/export_history_dialog.py`, `ui/render_controller.py`, `ui/main_window.py` | ✅ UI |
 
-### Test results (executed 2026-12-10)
+### Phase 6 test results (executed 2026-12-10)
 `.venv\Scripts\python -m pytest` → **463 passed in ~60 s**
 (unit 327, UI 88, integration 48). `python -m creative_studio --smoke-test` → exit code 0.
 
@@ -279,10 +335,24 @@ Nothing.
 Not scheduled (the user defines later phases): transition types beyond cut/crossfade,
 fades from/to black, overlay motion, overlays and music in the preview monitor, dragging
 layers; voice-over, ducking, loudness normalisation, waveforms; proxies, render queue;
-templates; integrations and AI. No publishing or uploading feature exists, by rule.
+templates; automatic footage analysis, transcription and image generation. No publishing or uploading feature exists, by rule.
 
 ## Known limitations
 
+- **AI requests are not verified against the live providers** (no real API calls were
+  made during development); see the manual checks. Provider APIs change: an adapter may
+  need an update when a provider changes its format. Answers are not streamed (the
+  window shows a busy indicator until the whole answer arrives).
+- AI token counts and limits use the provider's reported usage when available, otherwise
+  a rough estimate (~4 characters per token, ~1,000 tokens per image). The app does not
+  know prices; limits are in requests and tokens, not money.
+- The AI Assistant sees only the information you tick, plus optional still frames: it
+  does not watch the video or hear the audio. "Scene descriptions" are only as good as
+  those stills.
+- Cancel during an AI request stops waiting; the request may still be processed (and
+  billed) by the provider. It is then counted in the daily usage.
+- Provider *Test Connection* lists models; it does not prove the key may use a given
+  model (that shows on the first request).
 - **The preview monitor plays the video track only**: overlays, music, clip volume and
   the audio mix are not shown/heard there. The overlay editor previews each overlay over
   a still; **Make Preview** (Ctrl+Shift+E) shows and plays everything in the Review &
@@ -357,7 +427,10 @@ templates; integrations and AI. No publishing or uploading feature exists, by ru
   splitting (e.g. a separate trim-state class) is a candidate when these panels next grow.
   New in Phase 6: `ui/dialogs/review_window.py` (~460 lines, layout + refresh logic of
   the window) and `services/render_service.py` (~490) are also above the guideline.
+  New in Phase 7: `ui/dialogs/ai_providers_dialog.py` (~490 lines: the providers dialog
+  and the provider editor) and `ui/dialogs/ai_assistant_dialog.py` (~420: the assistant
+  and the consent dialog); each could be split into two modules.
 
 ## Next recommended tasks
 
-None proposed: waiting for the user's Phase 7 brief and approval.
+None proposed: waiting for the user's Phase 8 brief and approval.

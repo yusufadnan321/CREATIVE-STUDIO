@@ -16,6 +16,20 @@ from creative_studio.storage.paths import HOME_ENV_VAR, AppPaths
 
 
 @pytest.fixture(autouse=True)
+def no_real_credential_store(monkeypatch: pytest.MonkeyPatch):
+    """Tests must never read or write the real Windows Credential Manager."""
+    from creative_studio.storage.credentials import MemoryKeyring
+
+    backend = MemoryKeyring()
+    try:
+        import keyring
+    except ImportError:
+        return backend
+    monkeypatch.setattr(keyring, "get_keyring", lambda: backend)
+    return backend
+
+
+@pytest.fixture(autouse=True)
 def isolated_app_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     # A space and non-ASCII characters mirror real Windows paths (the repo itself has a space).
     home = tmp_path / "app home ✓"

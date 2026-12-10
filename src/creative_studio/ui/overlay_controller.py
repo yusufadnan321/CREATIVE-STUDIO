@@ -171,11 +171,14 @@ class OverlayController(QObject):
         return True
 
     # ---------------------------------------------------------------- adding
-    def add_text(self, style_name: str | None = None) -> str | None:
+    def add_text(self, style_name: str | None = None, text: str | None = None) -> str | None:
+        """Open the text editor for a new text item (``text`` pre-filled, e.g. an AI
+        suggestion); it is added only when the user confirms the editor."""
         styles = self.context.brands.styles()
         style = next((s for s in styles if s.name == style_name), styles[0] if styles else BUILTIN_STYLES[0])
         start = self._start()
-        overlay = text_overlay(DEFAULT_TEXT, style, start=start, duration=DEFAULT_OVERLAY_DURATION)
+        overlay = text_overlay((text or "").strip() or DEFAULT_TEXT, style, start=start,
+                               duration=DEFAULT_OVERLAY_DURATION)
         return self._add(overlay)
 
     def add_image(self, path: Path | None = None) -> str | None:

@@ -67,6 +67,7 @@ result. Use **Tools → Re-check FFmpeg and Encoders** after changing drivers.
 | Package | Purpose | File |
 |---|---|---|
 | PySide6-Essentials 6.12.0 | Desktop UI | `requirements.txt` |
+| keyring 25.7.0 | API keys in Windows Credential Manager (AI providers) | `requirements.txt` |
 | pytest 9.2.0 | Tests | `requirements-dev.txt` |
 | pytest-qt 4.5.0 | UI tests | `requirements-dev.txt` |
 
@@ -277,6 +278,58 @@ catches peaks). Everything is cut at the end of the video.
 *The preview monitor plays the video track only — no overlays, music or volume changes.
 Use **File → Make Preview** to see and hear the complete result.*
 
+## AI suggestions (optional)
+
+AI features are **optional**. Nothing in the editor needs them, and with no provider set
+up (or all providers disabled) everything else works as before.
+
+**Set up a provider** — **AI → AI Providers…**:
+
+| Provider type | What you need | Notes |
+|---|---|---|
+| OpenAI | An API key from your OpenAI account | Optional organization and project IDs |
+| Anthropic (Claude) | An API key from the Anthropic Console | Suggested model `claude-opus-5-5` |
+| Google Gemini | A Gemini API key from Google AI Studio | |
+| OpenAI-compatible endpoint | The endpoint's base URL (e.g. `http://localhost:11434/v1` for a local server) | API key optional |
+
+- **Add… / Edit… / Remove / Enable–Disable / Set as Default / Test Connection.** *Test
+  Connection* only asks the provider for its list of models (no project information is
+  sent); in the editor it fills the model list.
+- The **API key** is typed into a password field and saved **only in Windows Credential
+  Manager** (entry "CreativeStudio AI"). It is never written to a project, a settings
+  file or the log. When editing, leave the field empty to keep the saved key. If the
+  credential store cannot be used, the app says so and does **not** save the key
+  anywhere else.
+- **Limits** per provider (checked before every request): maximum answer length,
+  maximum request text, maximum still images, requests per day, tokens per day, timeout.
+  Usage per day is counted locally.
+- **Task Models** tab: choose a provider and model for each task (empty = the default
+  provider and its model).
+
+**Ask for suggestions** — **AI → AI Assistant…** (Ctrl+Shift+A):
+
+1. Choose a task: *Creative suggestions, Video structure suggestions, Caption writing,
+   Title generation, Scene descriptions, Editing recommendations, Social media content
+   ideas*.
+2. Optionally choose another provider/model and type your own notes.
+3. Tick what may be included: project name/format/length; list of clips and music
+   timing; file names (never folders); text shown in the video; your open change
+   requests; still images (one small JPEG frame per clip, made by FFmpeg).
+4. **Review & Send…** builds the request on this computer — nothing is sent yet — and
+   shows **exactly** what will be sent: the provider, the host it goes to (and whether
+   that is this computer or an external service), the model, the list of included
+   information, the full text, the images, the estimated size and your usage today.
+   The app does not know your provider's prices or free allowance, so it warns that the
+   request **may cost money**. Only **Send** sends it (Cancel is the default button).
+5. The answer appears in the window. It is only a suggestion: *Copy Answer*, or for
+   titles and captions select a line and *Add Selected as Text…*, which opens the normal
+   text editor so you decide.
+
+Provider errors are shown as the provider reported them (wrong key, no access, unknown
+model, rate limit, quota or billing, server error, blocked by the provider's safety
+filter, no connection, timeout). Cancel stops waiting, but a request that already reached
+the provider may still be processed and charged.
+
 ## Launch
 
 ```powershell
@@ -301,7 +354,9 @@ Options:
 ```
 
 Tests never touch your real settings or logs: each test uses a temporary
-`CREATIVE_STUDIO_HOME`. Manual checks are listed in `docs/MANUAL_TESTS.md`.
+`CREATIVE_STUDIO_HOME`. Tests never call a real AI provider (a local fake server on 127.0.0.1 is used)
+and never use the real Credential Manager; the optional real round trip runs only with
+`$env:CREATIVE_STUDIO_TEST_REAL_KEYRING = "1"`. Manual checks are listed in `docs/MANUAL_TESTS.md`.
 
 ## Where data is stored
 
@@ -318,7 +373,9 @@ Tests never touch your real settings or logs: each test uses a temporary
 | Your export presets | `%APPDATA%\CreativeStudio\export_presets.json` |
 | Brand profiles and their logo copies | `%APPDATA%\CreativeStudio\brands\` |
 | Saved text styles | `%APPDATA%\CreativeStudio\text_styles.json` |
-| API keys (from Phase 10) | Windows Credential Manager only — never in files |
+| AI provider settings (no keys) | `%APPDATA%\CreativeStudio\ai_providers.json` |
+| AI usage counter (requests and tokens per day) | `%APPDATA%\CreativeStudio\ai_usage.json` |
+| API keys | Windows Credential Manager only (entry "CreativeStudio AI") — never in files |
 
 Set `CREATIVE_STUDIO_HOME` to keep all of the above (except projects) in one folder.
 Original media files are never modified.

@@ -49,6 +49,15 @@ class AppPaths:
         """The user's own export presets (built-in presets are part of the app)."""
         return self.settings_dir / "export_presets.json"
 
+    @property
+    def ai_providers_file(self) -> Path:
+        """AI provider settings (never API keys — those are in the credential store)."""
+        return self.settings_dir / "ai_providers.json"
+
+    @property
+    def ai_usage_file(self) -> Path:
+        return self.settings_dir / "ai_usage.json"
+
     @classmethod
     def under(cls, root: Path) -> AppPaths:
         """All directories inside a single root folder."""

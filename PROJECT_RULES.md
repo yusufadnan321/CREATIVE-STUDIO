@@ -76,6 +76,20 @@ These rules are permanent and apply to every phase.
 11. User-chosen files that the app keeps (e.g. brand logos) are **copied** into the app's
     own folders; the user's original file is only read. Overlay images for a render are
     written to that render's working folder and removed with it.
+12. **AI requests are two-step.** A request is first built locally (no network) and shown
+    in full — provider, host (local or external), model, included information, exact
+    text, images, estimated size, usage. Only the user's *Send* submits **that** request
+    (checked by its digest), once. Nothing is sent automatically, in the background or on
+    start-up; *Test Connection* sends no project data. Each kind of project information
+    is included only when ticked; file names never include folders.
+13. If secure key storage is unavailable, the app explains it and refuses to save the
+    key — it never falls back to a plain file. Changing that needs the user's approval.
+14. The app never assumes an API is free: the consent dialog warns that a request may
+    cost money, user limits are checked before each send, and usage is counted even when
+    the user cancels while waiting. AI answers are suggestions and never change the
+    project without the user's own action.
+15. Tests never call a real AI provider (a local fake server is used) and never use the
+    real credential store unless explicitly enabled.
 
 ## 4. Development process rules
 

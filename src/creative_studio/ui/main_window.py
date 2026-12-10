@@ -21,6 +21,7 @@ from creative_studio.errors import CreativeStudioError
 from creative_studio.services.environment import EnvironmentStatus, FFmpegState
 from creative_studio.services.media_library import JOB_TAG as MEDIA_JOB_TAG
 from creative_studio.storage.disk_space import format_size
+from creative_studio.ui.ai_controller import AIController
 from creative_studio.ui.dialogs.brand_dialog import BrandManagerDialog
 from creative_studio.ui.dialogs.new_project_dialog import NewProjectDialog, default_projects_dir
 from creative_studio.ui.dialogs.settings_dialog import SettingsDialog
@@ -95,6 +96,8 @@ class MainWindow(QMainWindow):
         self.renderer = RenderController(context, self)
         self.renderer.status_message.connect(lambda text: self.statusBar().showMessage(text, 10000))
         self.renderer.busy_changed.connect(lambda _busy: self.on_project_changed())
+        self.ai = AIController(context, self, overlays=self.overlays)
+        self.ai.status_message.connect(lambda text: self.statusBar().showMessage(text, 8000))
         self._default_state = QByteArray(self.saveState())
 
         self.job_progress = JobProgressWidget(context.jobs, self)
@@ -207,6 +210,11 @@ class MainWindow(QMainWindow):
         tools_menu.addAction(self.recheck_media_action)
         self.clean_cache_action = self._action("&Clean Project Cache…", self.clean_cache, name="cleanCacheAction")
         tools_menu.addAction(self.clean_cache_action)
+
+        ai_menu = bar.addMenu("&AI")
+        ai_menu.addAction(self._action("AI &Assistant…", self.ai.open_assistant, QKeySequence("Ctrl+Shift+A"),
+                                       name="aiAssistantAction"))
+        ai_menu.addAction(self._action("AI &Providers…", self.ai.open_providers, name="aiProvidersAction"))
 
         help_menu = bar.addMenu("&Help")
         help_menu.addAction(self._action("Open &Log Folder", self.open_log_folder, name="logsAction"))
@@ -456,4 +464,5 @@ class MainWindow(QMainWindow):
         self.media_panel.detach()
         self.job_progress.detach()
         self.renderer.detach()
+        self.ai.detach()
         super().closeEvent(event)

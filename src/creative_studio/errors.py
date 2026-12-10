@@ -71,3 +71,28 @@ class RenderError(CreativeStudioError):
     """A video could not be rendered (nothing to render, missing media, FFmpeg failed)."""
 
     default_user_message = "The video could not be rendered."
+
+
+class CredentialError(CreativeStudioError):
+    """The secure credential store (Windows Credential Manager) is unavailable or failed.
+
+    The application never falls back to storing secrets in plain files."""
+
+    default_user_message = "The API key could not be stored securely."
+
+
+class AIError(CreativeStudioError):
+    """An AI provider request could not be made or failed.
+
+    ``category`` tells the UI what kind of problem it is: "config", "missing_key",
+    "auth", "permission", "not_found", "rate_limit", "quota", "bad_request",
+    "server", "network", "timeout", "blocked", "limit", "consent", "unknown".
+    """
+
+    default_user_message = "The AI request failed."
+
+    def __init__(self, message: str = "", *, user_message: str | None = None, category: str = "unknown",
+                 status: int | None = None) -> None:
+        super().__init__(message, user_message=user_message)
+        self.category = category
+        self.status = status

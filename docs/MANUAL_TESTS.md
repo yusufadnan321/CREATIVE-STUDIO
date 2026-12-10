@@ -137,3 +137,28 @@ plays in the app)._
 | 6.14 | Save, close and reopen an approved project | Still "Approved"; change requests kept; the preview plays again | ✅ unit test (assistant); ☐ user check |
 | 6.15 | Export to a nearly full drive (e.g. a small USB stick) | Refused before starting with "Not enough free disk space…", or stopped with "The disk ran out of space…"; no partial file; nothing else changed | ✅ unit tests with simulated free space (assistant); ☐ **user check on a real full drive (optional)** |
 | 6.16 | Look for any upload / publish option | None exists; result messages say the video was saved on this computer only | ✅ code review (assistant) |
+
+## Phase 7 — AI & external API integration
+
+No real provider was contacted during development. Steps marked **real key** send a
+small request to your provider and **may cost money** — only do them if you agree.
+
+| # | Step | Expected | Result |
+|---|---|---|---|
+| 7.1 | With no provider set up, open AI → AI Assistant… (Ctrl+Shift+A) | Message that AI is optional; *Review & Send…* disabled; editing, preview and export work as before | ✅ UI test + screenshot (assistant); ☐ user check |
+| 7.2 | AI → AI Providers… | The status line says "API keys are stored in Windows Credential Manager." | ✅ read-only check of the real backend (assistant); ☐ user check |
+| 7.3 | Add… → OpenAI-compatible endpoint without a base URL; then type `abc` | *Save* disabled with an explanation in both cases | ✅ UI test (assistant); ☐ user check |
+| 7.4 | Add a provider with your **real key**, Save; open Windows *Credential Manager* → Windows Credentials | An entry "CreativeStudio AI" exists; the key appears nowhere in `%APPDATA%\CreativeStudio\ai_providers.json`, the project folder or the log | ✅ with a fake store (assistant); ☐ **user check with the real store** |
+| 7.5 | Edit the provider: key field empty, change the model, Save | The key is kept (still "default", no "no key" flag) | ✅ UI test (assistant); ☐ user check |
+| 7.6 | **Real key:** Test Connection (list and editor) | "Connected. N model(s)…"; in the editor the model list fills. Only the model list is requested | ✅ fake server (assistant); ☐ **user check per provider you use** |
+| 7.7 | Test Connection with a wrong key | "connection failed" with the provider's message (e.g. invalid API key) | ✅ fake server (assistant); ☐ user check |
+| 7.8 | Unplug the network / disable Wi-Fi, Test Connection | "Could not reach … Check the internet connection…" message; the app keeps working | ✅ unit test (assistant); ☐ user check |
+| 7.9 | AI Assistant → Title generation, notes "test", Review & Send… → **Cancel** | Consent dialog shows provider, host, "external service — the data leaves this computer", model, included items, exact text, size, usage and the cost warning; after Cancel: "Not sent." | ✅ UI test + screenshot (assistant); ☐ user check |
+| 7.10 | **Real key:** the same, but **Send** | Answer appears (titles one per line); "Answer from …; N tokens reported"; *Copy Answer* works | ☐ **user check per provider you use** |
+| 7.11 | Select a title → Add Selected as Text… | The normal text editor opens pre-filled; OK adds it to the timeline, Cancel adds nothing | ✅ UI test (assistant); ☐ user check |
+| 7.12 | Scene descriptions with *Still images* ticked | Consent dialog shows one small image per clip; **real key:** the answer describes them | ✅ real FFmpeg + fake server (assistant); ☐ **user check with a vision-capable model** |
+| 7.13 | Set *Requests per day* to 1, send twice | The second request is refused with "daily limit … reached"; nothing sent | ✅ UI test (assistant); ☐ user check |
+| 7.14 | Disable the provider (or all providers) | Assistant says no provider is enabled; editing unaffected | ✅ unit + UI tests (assistant); ☐ user check |
+| 7.15 | Remove the provider (confirm) | Gone from the list; the "CreativeStudio AI" entry for it is gone from Credential Manager | ✅ fake store (assistant); ☐ **user check with the real store** |
+| 7.16 | Task Models tab: choose another provider/model for Captions | The assistant shows that provider/model for Captions | ✅ UI test (assistant); ☐ user check |
+| 7.17 | Optional: `$env:CREATIVE_STUDIO_TEST_REAL_KEYRING = "1"; .\.venv\Scripts\python -m pytest tests\integration\test_credentials_real.py` | 1 passed (writes and deletes one dummy entry "CreativeStudio AI test") | ☐ not run (needs your approval) |
