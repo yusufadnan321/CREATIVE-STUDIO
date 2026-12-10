@@ -114,7 +114,8 @@ def test_preview_render_is_low_resolution(real_ffmpeg, project, jobs):
     service = RenderService(projects, jobs, lambda: real_ffmpeg, lambda: CPU_ONLY)
     snapshot = jobs.wait(service.preview().id, timeout=120)
     assert snapshot.state is JobState.SUCCEEDED, snapshot.error_message
-    path = folder / "cache" / "previews" / "preview.mp4"
+    path = snapshot.result.output
+    assert path.parent == folder / "cache" / "previews" and path.name.startswith("preview-")
     media_type, info = probe_file(real_ffmpeg.ffprobe.path, path)
     assert media_type is MediaType.VIDEO and (info.width, info.height) == (304, 540)
     decode_everything(real_ffmpeg, path)

@@ -5,12 +5,14 @@ finished creative outputs — promotional videos, social reels/shorts, product a
 educational clips and personal projects. Local-first, non-destructive, with optional
 AI assistance that you control.
 
-> **Status:** Phase 5 complete. You can create projects, import and organise media,
+> **Status:** Phase 6 complete. You can create projects, import and organise media,
 > preview and trim videos, arrange clips and photos on a timeline with cuts and
 > crossfades, add **text (Bangla and English), logos, images and shapes**, add
 > **background music** mixed with the video's own sound, keep reusable **brand
-> profiles** and text styles, choose a vertical/horizontal/square output format, and
-> **export a finished H.264 MP4** (or a quick low-quality preview render). See
+> profiles** and text styles, and go through a **review and approval workflow**: make a
+> low-resolution preview, watch it inside the app, approve it or note change requests,
+> then **render the final H.264 MP4** in a 9:16, 16:9, 1:1 or 4:5 export preset, with
+> progress, Cancel and an export history. Nothing is ever uploaded or published. See
 > `IMPLEMENTATION_STATUS.md` and `PROJECT_PLAN.md`.
 
 ## Requirements
@@ -134,7 +136,7 @@ the preview size; proxies are planned for a later phase.
 
 | Setting | Options |
 |---|---|
-| Format | Vertical 9:16 (1080×1920, Reels/Shorts/TikTok), Horizontal 16:9 (1920×1080 or 1280×720), Square 1:1, Portrait 4:5, Vertical 720×1280, or any custom size (even numbers, 16–7680 px) |
+| Format | Vertical 9:16 (1080×1920, phone / short-form video), Horizontal 16:9 (1920×1080 or 1280×720), Square 1:1, Portrait 4:5, Vertical 720×1280, or any custom size (even numbers, 16–7680 px) |
 | Frame rate | Any rate 1–120 fps; common rates (24, 25, 30, 50, 60, 29.97, 23.976) in a list |
 | Fit footage | **Fit** — the whole picture is visible, with black bars where the shape differs; **Fill** — the frame is filled and the edges are cropped |
 | New image duration | How long photos are shown when added (default 3 s); existing clips keep their length |
@@ -147,24 +149,74 @@ shorter by the crossfade length. A crossfade never uses more than half of either
 Undo works as for other edits. *The preview shows a crossfade as a cut; the exported
 video has the real crossfade (picture and sound).*
 
-**File → Export Video…** (Ctrl+E):
+### Review, approval and final export
 
-1. Choose where to save (default `<project>\exports\<project name>.mp4`; a number is
-   added if that name exists).
-2. Choose the quality: **Draft** (fast), **Standard** (default) or **High** (slowest, best).
-3. The encoder is **libx264 (CPU)**, which always works. A hardware encoder (NVIDIA,
-   Intel, AMD) appears in the list only if it passed the test encode on this PC.
-4. **Export.** If the file already exists you are asked whether to replace it; nothing is
-   replaced without your answer.
+**File → Review & Export…** (Ctrl+E) opens the Review & Export window. It is not modal:
+the editor stays usable next to it. Work through it top to bottom:
 
-Rendering runs in the background — keep working while it runs. Progress and a **Cancel**
-button are in the status bar (also **File → Cancel Render**). When it finishes you can
-play the video or open its folder. If it fails, the reason is shown and the full FFmpeg
-messages are in the log (Help → Open Log Folder).
+1. **Export format.** Choose an export preset, or **Project format** (the Project
+   Settings above). Built-in presets: Vertical 9:16 (1080×1920 and 720×1280), Landscape
+   16:9 (1920×1080 and 1280×720), Square 1:1 (1080×1080), Portrait 4:5 (1080×1350), all
+   30 fps. **Manage Presets…** creates your own: aspect ratio (9:16, 16:9, 1:1 or 4:5),
+   resolution (the length of the shorter side, 240–2160 px; common sizes 480/720/1080/
+   1440/2160 in a list), frame rate (1–120 fps), Fit or Fill, and default quality.
+   Built-in presets cannot be changed; **Duplicate** one to make your own version. The
+   last preset used is remembered.
+2. **Make Preview** (also **File → Make Preview**, Ctrl+Shift+E). Renders a quick
+   low-resolution version (at most 540 px high) with a **"PREVIEW · low resolution · not
+   the final video"** watermark. It plays in the window: play/pause, frame steps,
+   scrubbing and volume. A **PREVIEW** banner above the picture makes clear it is not the
+   final video.
+3. **Approve Preview** when it looks right, or **Request Changes…** to write a note
+   ("logo smaller", "title later"). Change requests stay with the project as a checklist:
+   tick an item when it is done, or remove it. **Back to Editing** hides the window and
+   returns to the editor.
+4. **Render Final Video** — a separate, clearly labelled section. Choose where to save
+   (default `<project>\exports\<project name>.mp4`; a number is added if that name
+   exists), the quality (**Draft**, **Standard** or **High**) and the encoder. The encoder
+   is **libx264 (CPU)**, which always works; a hardware encoder (NVIDIA, Intel, AMD)
+   appears only if it passed the test encode on this PC. The final video has no
+   watermark.
 
-**File → Preview Render** (Ctrl+Shift+E) makes a quick, low-quality version (at most
-540 pixels high) in `<project>\cache\previews\preview.mp4` and opens it in your
-video player — useful to check crossfades and the overall result before the full export.
+**Approval rule.** By default (**Tools → Settings → Require approval of a preview before
+the final export**), *Render Final Video* is only possible after you approved a preview
+of **exactly the current project in the chosen format**. Any edit after the preview
+(trim, transition, text, music, mix, replaced media) or a different format makes the
+preview "outdated", and it must be made and approved again. Undoing back to the approved
+version restores the approval. Requesting changes withdraws an approval. Turn the setting
+off to render the final video without a preview.
+
+Status shown in the window: *No preview yet* → *Preview ready — watch it, then approve or
+request changes* → *Approved for final export*, or *Changes requested* / *Preview
+outdated*.
+
+Rendering runs in the background. Progress and **Cancel** are shown in the Review & Export
+window (labelled "Making preview" or "Rendering FINAL video") and in the status bar (also
+**File → Cancel Render**). When the final render finishes you can play the video or open
+its folder. If it fails, the reason is shown and the full FFmpeg messages are in the log
+(Help → Open Log Folder).
+
+**Existing files are never overwritten without asking.** If the chosen file already
+exists you are asked whether to replace it; *No* keeps the old file untouched.
+
+**Export history** (**File → Export History…**, or the button in the window) lists every
+final export of the project: date and time, result (completed, failed, cancelled), file,
+size and frame rate, length, file size and whether it was approved. **Play** and **Show
+Folder** open the file with your system's player or file manager. **Remove from History**
+only forgets the entry and never deletes the video. Files that were moved or deleted
+are marked. Previews are not listed. The history is kept in
+`<project>\export_history.json` and is written immediately, even if you close without
+saving.
+
+**Nothing is published or uploaded.** Final videos are only saved on this computer;
+the app has no upload or social-media publishing feature.
+
+**Low disk space.** Before a preview or final render starts, the free space on the
+output and cache drives is compared with an estimate of the file size plus a safety
+margin, and the render is refused with a clear message if it is too low. While FFmpeg
+runs, free space is checked every 2 seconds; below 64 MB the render is stopped. If the disk
+fills up anyway, the message says so ("The disk ran out of space…"), the unfinished file
+is removed, and nothing else is changed.
 
 What the export contains: every timeline clip with its In/Out trim, photos shown for
 their duration, all scaled to the project format (Fit or Fill), constant frame rate,
@@ -223,7 +275,7 @@ mixed with the video's own sound without automatic level changes (a limiter only
 catches peaks). Everything is cut at the end of the video.
 
 *The preview monitor plays the video track only — no overlays, music or volume changes.
-Use **File → Preview Render** to see and hear the complete result.*
+Use **File → Make Preview** to see and hear the complete result.*
 
 ## Launch
 
@@ -259,8 +311,11 @@ Tests never touch your real settings or logs: each test uses a temporary
 | Logs | `%LOCALAPPDATA%\CreativeStudio\logs\creative_studio.log` (rotated, 5 × 1 MB) |
 | App cache (encoder test results) | `%LOCALAPPDATA%\CreativeStudio\cache\` — changeable in Tools → Settings |
 | Projects | Folders you choose; default `Documents\Creative Studio Projects` |
-| Thumbnails, preview renders and other generated data | `<project>\cache\` — Tools → Clean Project Cache |
+| Thumbnails, preview renders (`cache\previews\`) and other generated data | `<project>\cache\` — Tools → Clean Project Cache |
 | Exported videos | `<project>\exports\` by default, or wherever you choose |
+| Review state and change requests | Inside `<project>\project.json` |
+| Export history | `<project>\export_history.json` |
+| Your export presets | `%APPDATA%\CreativeStudio\export_presets.json` |
 | Brand profiles and their logo copies | `%APPDATA%\CreativeStudio\brands\` |
 | Saved text styles | `%APPDATA%\CreativeStudio\text_styles.json` |
 | API keys (from Phase 10) | Windows Credential Manager only — never in files |

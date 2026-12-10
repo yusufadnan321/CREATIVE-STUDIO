@@ -1,11 +1,11 @@
 # Implementation Status
 
-_Last updated: 2026-12-03_
+_Last updated: 2026-12-10_
 
 ## Current phase
 
-**Phase 5 — Text, graphics, branding & audio: complete.** Awaiting instructions/approval
-for Phase 6 (proposal: Transitions, motion & layer preview — see `PROJECT_PLAN.md` §7).
+**Phase 6 — Approval & export workflow: complete.** Waiting for the user's Phase 7 brief
+and approval (the user writes every phase; no next phase is proposed).
 
 ## Completed
 
@@ -92,9 +92,80 @@ Issues found and fixed during Phase 3:
 | Render: overlay PNGs written to the job's working folder, looped still inputs, alpha fades, placed at their time with `overlay` (`eof_action=pass`); music inputs trimmed with `-ss/-t`, resampled, volume, `afade`, `adelay`, mixed with `amix normalize=0` + peak limiter; muted clips use silence; missing music files block the render with their names; everything cut at the video end, timings on whole frames | `media/render_layers.py`, `media/render.py`, `services/render_service.py` | ✅ unit + ✅ integration |
 | UI: overlay and music lanes under the video track (overlapping items stacked in rows; click/Ctrl+click select, double-click edit, Delete, context menu); second toolbar row (Add Text ▾ styles, Add Logo, Add Image…, Add Shape ▾, Add Music…); Edit menu actions (Ctrl+Shift+T, Ctrl+M); overlay editor with live preview over a video still (decoded in the background); music editor; **Properties** panel (clip volume/mute, item summary + Edit/Remove, audio mix, brand choice, Apply Brand to Text); **Tools → Brand Profiles…** (list, new, edit, delete, use in this project) | `ui/overlay_controller.py`, `ui/dialogs/overlay_dialog.py`, `ui/dialogs/music_dialog.py`, `ui/dialogs/brand_dialog.py`, `ui/panels/properties_panel.py`, `ui/panels/timeline_panel.py`, `ui/widgets/timeline_view.py`, `ui/main_window.py` | ✅ UI |
 
-### Test results (executed 2026-12-03)
-`.venv\Scripts\python -m pytest` → **418 passed in ~49 s**
-(unit 293, UI 82, integration 43). `python -m creative_studio --smoke-test` → exit code 0.
+### Phase 6 — Approval & export workflow
+| Feature | Module | Tested |
+|---|---|---|
+| Export presets: aspect ratio 9:16 / 16:9 / 1:1 / 4:5 + shorter-side resolution (240–2160, even; long side rounded to the nearest even number, e.g. 480 → 854) + frame rate (1–120) + Fit/Fill + default quality; six read-only built-ins; user presets saved in `export_presets.json` (damaged entries skipped) | `core/export_presets.py`, `storage/library_files.py` | ✅ unit |
+| Review state in the project (schema **v5**, v4 migration): last preview (fingerprint, file, time, format, size, length), approval, "changes requested" marker, change-request checklist; status computed from a **content fingerprint** (timeline + used media + output format; numbers normalised; quality/encoder excluded) | `core/review.py`, `core/project.py`, `services/project_service.py` | ✅ unit |
+| `ReviewService`: presets (built-ins protected), preview in the chosen format, approve (only a current preview), request changes (withdraws approval), resolve/remove requests, `final_blocker` / `render_final` (refused without approval when the setting is on), records previews and final exports via render-completion listeners | `services/review_service.py` | ✅ unit |
+| Previews: unique files in `cache\previews\` (older ones removed), ≤ 540 px high, fastest settings, "PREVIEW · low resolution · not the final video" watermark; final renders have none | `services/render_service.py` | ✅ unit + ✅ integration (pixels checked) |
+| Export history per project (`export_history.json`, written at once, shared lock across instances/threads): completed / failed / cancelled finals with format, quality, encoder, length, size, render time, approval, reason | `storage/export_history.py` | ✅ unit |
+| Storage safety: free-space check before submitting a render (clear refusal), again in the job, and every 2 s while FFmpeg runs (stop below 64 MB); FFmpeg "No space left" and `ENOSPC` while moving the file → one disk-full message; unfinished file removed | `services/render_service.py` | ✅ unit |
+| Setting **Require approval of a preview before the final export** (default on); last preset remembered | `storage/settings.py`, `ui/dialogs/settings_dialog.py` | ✅ unit + UI |
+| UI: non-modal **Review & Export** window (format/preset + Manage Presets, Make Preview, in-app player with PREVIEW banner, coloured status, Approve, Request Changes, checklist, Back to Editing, separate final-export section with path/quality/encoder and *Render Final Video*, progress + Cancel, Export History); preset manager/editor; export history dialog (Play, Show Folder, Remove from History, missing files marked); File menu: Review & Export… (Ctrl+E), Make Preview (Ctrl+Shift+E), Cancel Render, Export History…; overwrite confirmation; the old Export dialog was replaced | `ui/dialogs/review_window.py`, `ui/widgets/review_player.py`, `ui/dialogs/preset_dialog.py`, `ui/dialogs/export_history_dialog.py`, `ui/render_controller.py`, `ui/main_window.py` | ✅ UI |
+
+### Test results (executed 2026-12-10)
+`.venv\Scripts\python -m pytest` → **463 passed in ~60 s**
+(unit 327, UI 88, integration 48). `python -m creative_studio --smoke-test` → exit code 0.
+
+Phase 6 tests:
+- Unit (`test_export_presets`, `test_review_model`, `test_review_service`): sizes of all
+  four aspect ratios at several resolutions, validation/clamping, preset file; status
+  transitions, fingerprint sensitivity (trim, format, media file) and insensitivity
+  (4 vs 4.0), review-state round trip and damaged data, v4 → v5 migration; history file
+  (two instances, 4 threads × 10 records, damaged file); the whole service workflow with
+  a fake FFmpeg: preview size/watermark/recording/clean-up, approval required, edit →
+  outdated → undo → approved again, approval per format, change requests, state saved
+  and reopened, setting off, failed + cancelled finals in the history, overwrite refused
+  without permission, **render stopped when the disk fills up during rendering**,
+  FFmpeg "No space left" and `ENOSPC` on delivery explained.
+- UI (`test_render_ui`, `test_settings_dialog`): full window flow (final blocked → Make
+  Preview → played in the app, not opened externally → Approve → Render Final Video at
+  full size → result + history), preset switch needs its own approval and gives a square
+  final, request changes → Back to Editing → edit → outdated → tick/remove requests,
+  approval setting off, overwrite prompt (No keeps the file), failed + cancelled finals
+  and progress label "FINAL", empty timeline explained, preview replaced, history dialog
+  (play, folder, missing file), preset manager (new, edit, duplicate built-in, delete),
+  approval checkbox.
+- Real FFmpeg (`test_review_workflow_real`): media **imported through the real
+  AppContext**, timeline built, final refused before approval, real preview 304×540 H.264
+  in `cache\previews`, change request → trim → outdated → new preview (old one removed)
+  → approve → save → **final 720×1280 H.264/yuv420p + AAC MP4** with the timeline's length
+  (FFprobe), preview watermark present (pixel count) and absent in the final, history
+  record, existing final not replaced; **all four aspect presets render 1080×1920,
+  1920×1080, 1080×1080 and 1080×1350**. Originals byte-identical.
+
+Real-environment check for Phase 6 (actual app, real FFmpeg 9.1, scripted through the
+real window and controller; screenshots reviewed):
+- Three imported files (1080p video, photo, portrait phone video) on the timeline, preset
+  *Vertical 9:16 1080×1920*. Before a preview *Render Final Video* was disabled.
+- Preview: 304×540, rendered in 2–4.5 s, played in the window with the PREVIEW banner and
+  the watermark; progress bar and Cancel shown while rendering.
+- Request Changes → checklist item; Back to Editing hid the window; trimming the photo
+  made the status "Preview outdated"; new preview → item ticked → Approve.
+- Final: **1080×1920 H.264 + AAC, 11.5 s, rendered in 12–16 s** with "Rendering FINAL
+  video… 24 %" shown; result message says nothing was uploaded. The next default name
+  became "… (2).mp4"; choosing the existing file asked before replacing, and *No* kept
+  it byte-identical. History: one completed, approved record. Original files
+  byte-identical.
+- Not verified by the assistant: watching/listening to the result yourself and judging
+  the window on your screen (manual checks 6.x).
+
+Issues found and fixed during Phase 6:
+- The fingerprint treated `4` and `4.0` as different, so an approved project could look
+  "outdated" after saving and reopening (found by a unit test) → numbers are normalised.
+- Each `ExportHistory` object had its own lock, so two objects could write the same
+  file at once → one shared lock.
+- The 9:16 size at 480 px was 480×852 (rounded down) → nearest even, 480×854.
+- The review window refreshed before it was shown and kept default-enabled buttons
+  (found by a UI test) → it refreshes when shown.
+- "Last preview" showed the target format rather than the preview size, in UTC → shows
+  "304×540 preview of 1080×1920 …" in local time.
+- A built-in preset name (and a Phase 4 format name) mentioned specific platforms →
+  generic wording ("phone / short-form video"), as the rules require.
+
+### Phase 5 test results (executed 2026-12-03)
+`.venv\Scripts\python -m pytest` → 418 passed (unit 293, UI 82, integration 43).
 
 Phase 5 tests:
 - Unit: overlay/style/music/mix/brand models and validation, item commands and undo,
@@ -205,17 +276,17 @@ Nothing.
 
 ## Not yet implemented (intentionally)
 
-Transition types beyond cut/crossfade, fades from/to black, overlay motion, overlays
-and music in the preview monitor, dragging layers (Phase 6); voice-over, ducking,
-loudness normalisation, waveforms (Phase 7); proxies, render queue (Phase 8); templates
-(Phase 9); integrations, AI and the later phases.
+Not scheduled (the user defines later phases): transition types beyond cut/crossfade,
+fades from/to black, overlay motion, overlays and music in the preview monitor, dragging
+layers; voice-over, ducking, loudness normalisation, waveforms; proxies, render queue;
+templates; integrations and AI. No publishing or uploading feature exists, by rule.
 
 ## Known limitations
 
 - **The preview monitor plays the video track only**: overlays, music, clip volume and
   the audio mix are not shown/heard there. The overlay editor previews each overlay over
-  a still; **Preview Render** (Ctrl+Shift+E) shows and plays everything (Phase 6 plans a
-  live layer preview).
+  a still; **Make Preview** (Ctrl+Shift+E) shows and plays everything in the Review &
+  Export window.
 - Overlay and music items cannot be dragged or trimmed on their lanes yet; their timing
   is edited in their dialogs.
 - Overlays are fixed images during their time (fades only, no motion). Overlay times are
@@ -230,27 +301,41 @@ loudness normalisation, waveforms (Phase 7); proxies, render queue (Phase 8); te
 - Music is mixed without automatic ducking or loudness normalisation; the limiter only
   prevents clipping. The volume range is 0–200 %.
 - **The preview shows crossfades as cuts** (the incoming clip starts where the
-  crossfade starts). The export and the Preview Render contain the real crossfade.
+  crossfade starts). The export and the preview render contain the real crossfade.
 - **Preview sound** comes from a separate `ffplay` process per clip: it starts ~0.2–0.3 s
   after Play and at each cut, and volume changes restart it. Preview only — exports do
   not depend on it. No `ffplay` → silent preview with a tooltip.
 - **Preview is not frame-exact during playback** (frames are shown when due, late frames
   are skipped). Paused frames and frame-stepping are exact.
 - Very heavy footage (4K, HEVC, high bit rate) may preview with dropped frames on the
-  reference PC; use a lower preview size. Proxies are planned (Phase 8).
+  reference PC; use a lower preview size. There are no proxies yet.
 - The timeline has a **single video track** plus one overlay lane and one music lane
   (items stacked when they overlap). No gaps or split/razor tool yet. Transitions: cut
   and crossfade only.
 - **Rendering is one FFmpeg pass** with all clips as inputs. Fine for typical social
   videos (tens of clips); very long timelines (≈100+ clips) may need a lot of memory and
-  could hit FFmpeg input limits — chunked rendering is a Phase 8 candidate.
+  could hit FFmpeg input limits; there is no chunked rendering.
 - Durations are rounded to whole output frames (≤ half a frame per clip), so a render
   can differ from the timeline length by a frame or two.
 - **Hardware encoders are untested in practice**: none works on the reference PC (GT 730
   NVENC needs a newer driver; no QSV/AMF). Their arguments are unit-tested; they are only
   offered after passing the test encode.
-- Only one render at a time; no render queue. Export settings (quality, encoder, folder)
-  are not remembered between exports.
+- Only one render at a time (preview or final); no render queue, no batch export of
+  several presets. The last preset is remembered; quality follows the preset, and the
+  encoder and folder are not remembered between sessions.
+- **Approval is tied to exact content and format.** Any change, including a change that
+  does not affect the picture much (e.g. a 1-frame trim) or picking another preset, needs
+  a new preview and approval. Only the latest preview is kept; previewing another format
+  replaces it.
+- The in-app preview player plays the preview file with the same lightweight engine as
+  the editor preview (separate `ffplay` sound, frames skipped when late). It is meant for
+  review, not frame-exact checking.
+- Change requests are plain notes for the user; they are not linked to timeline items
+  or times.
+- The low-space watch checks every 2 s and stops below 64 MB; a drive that fills faster
+  than that (e.g. another program writing gigabytes) can still hit "disk full" — that is
+  then reported clearly and the partial file removed. A render cancelled before it
+  actually started is not recorded in the history.
 - Free-space estimate is rough (based on resolution, frame rate and quality).
 - Variable-frame-rate phone footage is converted to the constant project frame rate
   (frames duplicated/dropped as needed); sound and picture stay aligned.
@@ -259,7 +344,7 @@ loudness normalisation, waveforms (Phase 7); proxies, render queue (Phase 8); te
   (import, remove, categories, relink) are not undoable. Removing library media that the
   timeline uses removes those clips without undo (the user is warned first).
 - The preview monitor still shows footage letterboxed in its own shape, not in the
-  project's output frame; use Preview Render to see the exact framing.
+  project's output frame; use Make Preview to see the exact framing.
 - HEIC/HEIF photos are not supported; the same project opened in two windows is not
   detected; window layout is not remembered (unchanged from Phase 2).
 - Code size: `ui/panels/preview_panel.py` (~600 lines), `ui/widgets/timeline_view.py`
@@ -270,9 +355,9 @@ loudness normalisation, waveforms (Phase 7); proxies, render queue (Phase 8); te
   `RenderController`). Layout was already moved into
   `TransportBar`/`TrimControls` and the playback engine split into three modules; further
   splitting (e.g. a separate trim-state class) is a candidate when these panels next grow.
+  New in Phase 6: `ui/dialogs/review_window.py` (~460 lines, layout + refresh logic of
+  the window) and `services/render_service.py` (~490) are also above the guideline.
 
 ## Next recommended tasks
 
-Phase 6 — Transitions, motion & layer preview (`PROJECT_PLAN.md` §7), after user
-instructions/approval. Splitting the oversized UI modules (lane painting out of
-`timeline_view.py`, text controls out of `overlay_dialog.py`) fits naturally there.
+None proposed: waiting for the user's Phase 7 brief and approval.

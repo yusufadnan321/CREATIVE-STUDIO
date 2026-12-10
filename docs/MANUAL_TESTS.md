@@ -112,3 +112,28 @@ Use a project with a few of **your own** phone videos, a photo and an MP3.
 | 5.12 | Delete a brand in use | Project's brand becomes "No brand"; existing overlays unchanged | ✅ UI test (assistant); ☐ optional |
 | 5.13 | Save, close and reopen the project | Overlays, music, mix and brand choice restored | ✅ scripted (assistant); ☐ user check |
 | 5.14 | Rename the music file, re-check media, Export | Export refused naming the missing music file | ✅ unit-tested (assistant); ☐ optional |
+
+_Phase 6 renamed two menu items used above: **File → Export Video…** is now **File →
+Review & Export…**, and **File → Preview Render** is now **File → Make Preview** (it
+plays in the app)._
+
+## Phase 6 — Approval & export workflow
+
+| # | Step | Expected | Result |
+|---|---|---|---|
+| 6.1 | Open a project with clips, File → Review & Export… (Ctrl+E) | Review & Export window opens next to the editor; status "No preview yet"; *Render Final Video* disabled with "Make a preview and approve it first" | ✅ 2026-12-10 scripted real app + screenshot (assistant); ☐ user check |
+| 6.2 | Choose the preset "Vertical 9:16 — 1080×1920", Make Preview | Progress bar "Making preview…" + Cancel; within seconds the preview plays in the window with the orange PREVIEW banner and the watermark at the top | ✅ scripted, 304×540 in 2–4.5 s (assistant); ☐ **user check that it plays smoothly on your screen** |
+| 6.3 | Play, pause, scrub, step frames, change the volume in the player | Controls work; no external player opens | ✅ UI tests + screenshot (assistant); ☐ user check |
+| 6.4 | Request Changes…, type a note, OK | Status "Changes requested"; the note appears in the checklist; final render still disabled | ✅ scripted + screenshot (assistant); ☐ user check |
+| 6.5 | Back to Editing, change something (e.g. trim a clip), Ctrl+E again | Window hidden, then shown again with "Preview outdated" (orange) | ✅ scripted + screenshot (assistant); ☐ user check |
+| 6.6 | Make Preview again, tick the change request, Approve Preview | Status "Approved for final export" (green); *Render Final Video* enabled | ✅ scripted + screenshot (assistant); ☐ user check |
+| 6.7 | Render Final Video (Standard) | Progress "Rendering FINAL video… n %" + Cancel; result message (no upload); file 1080×1920 without watermark | ✅ scripted, 11.5 s video in 12–16 s (assistant); ☐ **user: watch the final video on a PC player and a phone** |
+| 6.8 | Render Final Video again to the same file name (type it back into Save as) | "Replace file?" — No keeps the old file unchanged | ✅ scripted, file byte-identical (assistant); ☐ user check of Yes |
+| 6.9 | Start a final render and press Cancel | Stops; "Render cancelled — no file was written"; history shows "Cancelled" | ✅ UI test (assistant); ☐ user check |
+| 6.10 | Export History… | Table with date, result, file, format, length, size, approved; Play / Show Folder open the system player / Explorer; Remove from History keeps the video file | ✅ scripted + screenshot (assistant); ☐ user check |
+| 6.11 | Manage Presets… → New…: 4:5, 720 px, 25 fps → OK; then Duplicate a built-in, Edit, Delete | Preset listed with "Portrait 4:5 · 720×900 · 25 fps"; built-ins cannot be edited or deleted | ✅ UI test + screenshot (assistant); ☐ user check |
+| 6.12 | Render each built-in shape (9:16, 16:9, 1:1, 4:5) | 1080×1920, 1920×1080, 1080×1080, 1080×1350 files | ✅ integration test with real FFmpeg (assistant); ☐ optional |
+| 6.13 | Tools → Settings → untick "Require approval…" → OK; Review & Export | *Render Final Video* enabled without a preview ("Approval is turned off") | ✅ UI test (assistant); ☐ user check |
+| 6.14 | Save, close and reopen an approved project | Still "Approved"; change requests kept; the preview plays again | ✅ unit test (assistant); ☐ user check |
+| 6.15 | Export to a nearly full drive (e.g. a small USB stick) | Refused before starting with "Not enough free disk space…", or stopped with "The disk ran out of space…"; no partial file; nothing else changed | ✅ unit tests with simulated free space (assistant); ☐ **user check on a real full drive (optional)** |
+| 6.16 | Look for any upload / publish option | None exists; result messages say the video was saved on this computer only | ✅ code review (assistant) |

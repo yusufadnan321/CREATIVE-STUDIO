@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from creative_studio.core.media import MediaItem, MediaStatus
 from creative_studio.storage.disk_space import format_size
 
-__all__ = ["format_duration", "format_timecode", "format_fps", "format_size", "status_text", "describe_item"]
+__all__ = ["format_duration", "format_timecode", "format_fps", "format_size", "status_text", "describe_item",
+           "local_time"]
 
 
 def format_duration(seconds: float | None) -> str:
@@ -71,3 +74,13 @@ def describe_item(item: MediaItem) -> str:
         lines.append("⚠ File content changed since import")
     lines.append(item.path)
     return "\n".join(lines)
+
+
+def local_time(iso: str | None) -> str:
+    """An ISO timestamp (stored in UTC) as local date and time, e.g. "2026-12-10 23:05"."""
+    if not iso:
+        return "—"
+    try:
+        return datetime.fromisoformat(iso).astimezone().strftime("%Y-%m-%d %H:%M")
+    except ValueError:
+        return iso

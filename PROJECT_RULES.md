@@ -27,6 +27,14 @@ These rules are permanent and apply to every phase.
    never silently changes existing overlays.
 10. Text must render correctly in any script the installed fonts support (shaping via
     Qt/HarfBuzz); Bangla and English, including mixed lines, are tested.
+11. Preview and final export are always clearly distinguished: previews are low
+    resolution, watermarked "PREVIEW", labelled in the player and never listed as
+    exports. When the "require approval" setting is on (the default), the final render is
+    only possible after the user approved a preview of exactly the current content in the
+    chosen format; an edit or a different format requires a new preview and approval.
+12. Rendering handles insufficient storage safely: free space is checked before a render
+    starts and while it runs; a full disk stops the render with a clear message, removes
+    the unfinished file and changes nothing else.
 
 ## 2. Hardware rules
 
@@ -74,8 +82,8 @@ These rules are permanent and apply to every phase.
 A. Work phase by phase.
 B. Never implement every planned feature in one step.
 C. Before starting a phase: inspect the code, read `PROJECT_PLAN.md`,
-   `PROJECT_RULES.md` and `IMPLEMENTATION_STATUS.md`, identify working functionality,
-   and propose the phase tasks.
+   `PROJECT_RULES.md` and `IMPLEMENTATION_STATUS.md`, and identify working functionality.
+   The user writes every phase brief; do not plan or propose phases.
 D. Do not rewrite working code without a clear, stated reason.
 E. Preserve existing functionality when adding features.
 F. Do not delete files or modify unrelated directories.
@@ -114,7 +122,8 @@ A phase is complete only when:
 - remaining limitations are clearly explained.
 
 End-of-phase report: what was implemented, files created/changed, tests and results,
-known limitations, setup/dependency changes, recommended next phase.
+known limitations, setup/dependency changes; then wait for the user's next phase brief
+and approval (no next phase is proposed).
 
 ## 6. Coding standards
 

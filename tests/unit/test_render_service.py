@@ -179,12 +179,17 @@ def test_preview_render_is_small_fast_and_goes_to_cache(setup):
     service, runner = make(prober=prober_for(4.0, (304, 540)))
     result = finish(jobs, service.preview())
     assert result.state is JobState.SUCCEEDED, result.error_message
-    assert result.result.output == folder / "cache" / "previews" / "preview.mp4" and result.result.preview
+    first = result.result.output
+    assert first.parent == folder / "cache" / "previews" and first.name.startswith("preview-")
+    assert result.result.preview and first.is_file()
     args = runner.calls[0]
     assert args[args.index("-preset") + 1] == "ultrafast" and args[args.index("-b:a") + 1] == "96k"
     assert "scale=304:540:" in runner.graphs[0]
     assert (result.result.width, result.result.height) == (304, 540)
-    assert finish(jobs, service.preview()).state is JobState.SUCCEEDED    # replaces its own cache file
+    second = finish(jobs, service.preview())
+    assert second.state is JobState.SUCCEEDED and second.result.output != first    # never replaces a preview
+    assert service.remove_previews(keep=second.result.output) == 1 and not first.exists()
+    assert second.result.output.is_file()
 
 
 def test_requested_hardware_encoder_falls_back_when_not_detected(setup, tmp_path):
@@ -226,8 +231,12 @@ def test_low_disk_space_is_refused(setup, tmp_path, monkeypatch):
     make, *_rest, jobs = setup
     monkeypatch.setattr(render_service, "check_disk_space", lambda p: DiskSpace(Path(p), 1000, 10 ** 12))
     service, runner = make()
-    result = finish(jobs, service.export(RenderRequest(tmp_path / "x.mp4")))
-    assert result.state is JobState.FAILED and "disk space" in result.error_message and not runner.calls
+    with pytest.raises(RenderError) as info:            # refused before any job starts
+        service.export(RenderRequest(tmp_path / "x.mp4"))
+    assert "Not enough free disk space" in info.value.user_message and not runner.calls
+    with pytest.raises(RenderError):
+        service.preview()
+    assert not runner.calls and not service.busy
 
 
 def test_editing_during_render_does_not_change_the_render(setup, tmp_path):

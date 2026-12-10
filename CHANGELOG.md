@@ -2,6 +2,61 @@
 
 All notable changes are recorded here, grouped by phase.
 
+## Phase 6 — Approval & export workflow (2026-12-10)
+
+### Added
+- `core/export_presets.py`: `ExportPreset` (aspect ratio 9:16 / 16:9 / 1:1 / 4:5,
+  shorter-side resolution, frame rate, fit, quality), six built-in presets, `size_for`,
+  `aspect_of`; `PresetStore` and `AppPaths.presets_file` (`export_presets.json`).
+- `core/review.py`: `ReviewState`, `ReviewStatus`, `ChangeRequest`, `content_fingerprint`.
+- `services/review_service.py`: `ReviewService` (presets, preview, approve, change
+  requests, final-export gate, export history); `AppContext.review`;
+  `ProjectService.update_review()`.
+- `storage/export_history.py`: `ExportHistory`, `ExportRecord` (`<project>\export_history.json`).
+- `RenderService`: export in any `OutputProfile`, completion listeners, unique preview
+  files with a "PREVIEW" watermark and clean-up, free-space checks before and during
+  rendering (`_SpaceWatch`), disk-full error mapping.
+- Settings: `require_approval` (default on, checkbox in Tools → Settings) and
+  `last_preset_id`.
+- UI: `ui/dialogs/review_window.py` (Review & Export window),
+  `ui/widgets/review_player.py` (in-app preview player), `ui/dialogs/preset_dialog.py`
+  (preset manager + editor), `ui/dialogs/export_history_dialog.py`; `ReviewSignals`;
+  `ui.formatting.local_time`. File menu: Export History….
+- Tests: `test_export_presets`, `test_review_model`, `test_review_service`,
+  `test_review_workflow_real` (real import → preview → approve → final MP4, all four
+  aspect presets); `test_render_ui` rewritten for the review window. Total 463 tests.
+- `docs/MANUAL_TESTS.md`: Phase 6 checklist.
+
+### Changed
+- Project format **schema version 5** (review state); v4 projects are migrated on open.
+- **File → Export Video…** became **File → Review & Export…** (Ctrl+E) and **Preview
+  Render** became **Make Preview** (Ctrl+Shift+E): previews play inside the app instead of
+  opening the system player, and the final export is a separate step that needs approval
+  by default. The old `ExportDialog` (`ui/dialogs/export_dialog.py`) was removed;
+  `encoder_label` moved to `ui/render_controller.py`.
+- Previews are written as `cache\previews\preview-<time>-<id>.mp4` (was a fixed
+  `preview.mp4`); previews are watermarked.
+- A low-disk condition now refuses a render immediately with a message, instead of
+  failing the background job.
+- Generic wording for the vertical format ("phone / short-form video") instead of
+  platform names.
+- `PROJECT_PLAN.md`: §6 records Phase 6 as implemented, and later phases are no longer
+  planned (the user writes every phase); §7 describes the Phase 6 design. `PROJECT_RULES.md`:
+  preview vs. final, approval and storage-safety rules; phases are not proposed.
+
+### Decisions
+- Approval is bound to a **content fingerprint** of exactly what was previewed
+  (timeline, used media, output format). Quality and encoder are not part of it, so
+  choosing *High* for the final video after approving a preview needs no new preview.
+- Approval is per format: a 9:16 approval does not approve a 16:9 export.
+- The preview player reuses the existing background-decoding playback engine (no
+  QtMultimedia, no new dependency).
+- The history records final exports only, written immediately rather than with the
+  project save, so it survives closing without saving.
+
+### Dependencies
+- None added.
+
 ## Phase 5 — Text, graphics, branding & audio (2026-12-03)
 
 ### Added

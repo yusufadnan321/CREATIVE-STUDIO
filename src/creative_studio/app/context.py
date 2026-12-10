@@ -22,8 +22,9 @@ from creative_studio.services.media_library import MediaLibraryService
 from creative_studio.services.playback import PreviewBackend
 from creative_studio.services.project_service import ProjectService
 from creative_studio.services.render_service import RenderService
+from creative_studio.services.review_service import ReviewService
 from creative_studio.services.timeline_service import TimelineService
-from creative_studio.storage.library_files import BrandStore, StyleStore
+from creative_studio.storage.library_files import BrandStore, PresetStore, StyleStore
 from creative_studio.storage.paths import AppPaths
 from creative_studio.storage.settings import AppSettings, SettingsStore, push_recent
 
@@ -68,6 +69,7 @@ class AppContext:
     preview_backend: Callable[[], PreviewBackend | None] = None   # type: ignore[assignment]
     render: RenderService = None                  # type: ignore[assignment]
     brands: BrandService = None                   # type: ignore[assignment]
+    review: ReviewService = None                  # type: ignore[assignment]
 
     def __post_init__(self) -> None:
         if self.timeline is None:
@@ -80,6 +82,9 @@ class AppContext:
         if self.brands is None:
             self.brands = BrandService(self.projects, BrandStore(self.base_paths.brands_dir),
                                        StyleStore(self.base_paths.styles_file))
+        if self.review is None:
+            self.review = ReviewService(self.projects, self.render, lambda: self.settings,
+                                        PresetStore(self.base_paths.presets_file))
 
     @classmethod
     def create(cls, base_paths: AppPaths, settings_store: SettingsStore, settings: AppSettings) -> AppContext:

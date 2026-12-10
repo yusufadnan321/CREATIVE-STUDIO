@@ -45,12 +45,15 @@ def test_unknown_keys_ignored_and_invalid_values_reset(app_paths):
         "ffmpeg_path": 42,
         "recent_projects": [f"p{i}" for i in range(MAX_RECENT_PROJECTS + 5)],
         "from_the_future": True,
+        "require_approval": "nope",
+        "last_preset_id": 7,
     }
     app_paths.settings_file.write_text(json.dumps(data), encoding="utf-8")
     settings = SettingsStore(app_paths.settings_file).load()
     assert settings.log_level == "INFO"
     assert settings.ffmpeg_path is None
     assert len(settings.recent_projects) == MAX_RECENT_PROJECTS
+    assert settings.require_approval is True and settings.last_preset_id is None
     assert settings.schema_version == SETTINGS_SCHEMA_VERSION
 
 

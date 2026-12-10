@@ -217,7 +217,7 @@ def test_v3_project_migrates_to_v4_without_layers():
     assert project.timeline.overlays == [] and project.timeline.music == []
     assert project.timeline.mix == AudioMix() and project.timeline.clips[0].volume == 1.0
     assert project.brand_id is None
-    assert project.to_dict()["schema_version"] == PROJECT_SCHEMA_VERSION == 4
+    assert project.to_dict()["schema_version"] == PROJECT_SCHEMA_VERSION == 5
 
 
 def test_project_keeps_brand_and_refuses_music_with_unknown_media():

@@ -69,3 +69,11 @@ def test_accept_creates_cache_folder(dialog, tmp_path):
     dlg.accept()
     assert target.is_dir()
     assert dlg.result_settings().cache_dir == str(target)
+
+
+def test_require_approval_checkbox(dialog):
+    dlg = dialog(AppSettings())
+    assert dlg.require_approval.isChecked()                 # on by default
+    dlg.require_approval.setChecked(False)
+    assert dlg.result_settings().require_approval is False
+    assert dialog(AppSettings(require_approval=False)).require_approval.isChecked() is False

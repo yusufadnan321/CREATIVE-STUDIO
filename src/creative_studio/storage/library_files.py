@@ -5,6 +5,7 @@
   profile keeps working when the original file moves. The user's original logo file is
   only read.
 * ``<settings>/text_styles.json`` — the user's named text styles.
+* ``<settings>/export_presets.json`` — the user's own export presets.
 
 Writes are atomic (temporary file + replace). A damaged file is kept aside as
 ``*.corrupt-<time>`` and an empty library is used, so a bad file never stops the app.
@@ -21,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from creative_studio.core.brand import BrandProfile
+from creative_studio.core.export_presets import ExportPreset
 from creative_studio.core.overlays import TextStyle
 from creative_studio.errors import StorageError
 
@@ -111,3 +113,20 @@ class StyleStore:
 
     def save(self, styles: list[TextStyle]) -> None:
         _write(self.path, "styles", [s.to_dict() for s in styles])
+
+
+class PresetStore:
+    def __init__(self, path: Path) -> None:
+        self.path = Path(path)
+
+    def load(self) -> list[ExportPreset]:
+        presets = []
+        for data in _read(self.path, "presets"):
+            try:
+                presets.append(ExportPreset.from_dict(data))
+            except ValueError as exc:
+                log.warning("Skipping invalid export preset: %s", exc)
+        return presets
+
+    def save(self, presets: list[ExportPreset]) -> None:
+        _write(self.path, "presets", [p.to_dict() for p in presets if not p.builtin])

@@ -151,15 +151,19 @@ class MainWindow(QMainWindow):
         self.project_settings_action = self._action("Project &Settings…", self.renderer.edit_project_settings,
                                                     name="projectSettingsAction")
         file_menu.addAction(self.project_settings_action)
-        self.export_action = self._action("&Export Video…", self.renderer.export, QKeySequence("Ctrl+E"),
+        self.export_action = self._action("&Review && Export…", self.renderer.export, QKeySequence("Ctrl+E"),
                                           name="exportAction")
+        self.export_action.setToolTip("Make a low-resolution preview, approve it, then render the final video")
         file_menu.addAction(self.export_action)
-        self.preview_render_action = self._action("&Preview Render (quick, low quality)",
+        self.preview_render_action = self._action("Make &Preview (low resolution)",
                                                   self.renderer.preview_render, QKeySequence("Ctrl+Shift+E"),
                                                   name="previewRenderAction")
         file_menu.addAction(self.preview_render_action)
         self.cancel_render_action = self._action("&Cancel Render", self.renderer.cancel, name="cancelRenderAction")
         file_menu.addAction(self.cancel_render_action)
+        self.export_history_action = self._action("Export &History…", self.renderer.show_history,
+                                                  name="exportHistoryAction")
+        file_menu.addAction(self.export_history_action)
         file_menu.addSeparator()
         file_menu.addAction(self._action("E&xit", self.close, QKeySequence.StandardKey.Quit, name="exitAction"))
 
@@ -233,7 +237,8 @@ class MainWindow(QMainWindow):
                        self.project_settings_action, *self.layer_actions):
             action.setEnabled(is_open)
         rendering = self.renderer.busy
-        self.export_action.setEnabled(is_open and not rendering)
+        self.export_action.setEnabled(is_open)            # the window also shows progress
+        self.export_history_action.setEnabled(is_open)
         self.preview_render_action.setEnabled(is_open and not rendering)
         self.cancel_render_action.setEnabled(rendering)
         self.clean_cache_action.setEnabled(is_open and not rendering)   # would remove render working files

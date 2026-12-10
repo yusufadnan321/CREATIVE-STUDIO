@@ -70,6 +70,7 @@ widgets, so they are fully testable without a UI.
 ├──────────────────────────────────────────────────────────────┤
 │ services/      Application use-cases: ProjectService,        │
 │                MediaLibraryService, RenderService,           │
+│                ReviewService (approval, presets, history),   │
 │                JobManager (background workers), AIService    │
 ├───────────────┬───────────────────┬──────────────────────────┤
 │ media/        │ ai/               │ storage/                 │
@@ -155,14 +156,16 @@ User data lives **outside** the source tree:
 
 - App settings: `%APPDATA%\CreativeStudio\settings.json`; brand profiles (with copies of
   their logos) in `%APPDATA%\CreativeStudio\brands\`; saved text styles in
-  `%APPDATA%\CreativeStudio\text_styles.json`
+  `%APPDATA%\CreativeStudio\text_styles.json`; export presets in
+  `%APPDATA%\CreativeStudio\export_presets.json`
 - Default caches (thumbnails, proxies, temp): `%LOCALAPPDATA%\CreativeStudio\cache\`
   — user can move to any drive (e.g. D:)
 - Projects: wherever the user chooses. A project is a folder:
 
 ```
 MyProject\
-├── project.json        # media references, categories, timeline (clips, overlays, music, mix), output settings, brand choice — no secrets
+├── project.json        # media references, categories, timeline (clips, overlays, music, mix), output settings, brand choice, review state — no secrets
+├── export_history.json # final exports (completed / failed / cancelled)
 ├── project.json.bak    # previous save
 ├── cache\              # generated data only (thumbnails, previews\, render_tmp\; later proxies) — safe to clean
 ├── exports\            # default export location
@@ -186,16 +189,14 @@ before the next phase begins.
 | 3 | Preview, trimming & timeline | **(complete)** Lightweight FFmpeg-based preview (play/pause/seek/frame-step, preview size, volume), source monitor with In/Out trimming and image durations, single-track timeline (add, drag-reorder, remove, drop from library, edit clip range), timeline playback across cuts, command-based undo/redo, timeline saved in `project.json` (schema v2 with migration) |
 | 4 | Video editing & rendering engine | **(complete)** Output profiles (9:16, 16:9, 1:1, 4:5, custom size, frame rate, Fit/Fill) in Project Settings; cut and crossfade transitions; timeline → FFmpeg render (trims, mixed video/images, configurable image duration, scale/pad/crop, silence for silent clips, `xfade`/`acrossfade`); H.264/AAC MP4 with libx264 by default and detected hardware encoders optional; quality presets; low-quality preview render; progress, cancel, error display; working files separate; FFprobe verification; never overwrite without approval; project schema v3 |
 | 5 | Text, graphics, branding & audio | **(complete)** Text overlays rendered by Qt to transparent PNGs (HarfBuzz shaping: Bangla conjuncts, mixed Bangla/English, automatic Bangla font fallback), font/size/colour/alignment/outline/shadow/background panel/wrap, 9-point + exact positioning, start/duration/fades/opacity; built-in Title/Subtitle/Caption/Lower-third styles and user-saved reusable styles; logos and transparent PNG images; shapes (bar, rectangle, ellipse); background music (trim, start, volume, fades) mixed with the original sound; per-clip volume/mute; audio mix (video sound vs. music); brand profiles (name, logo copy, 5 colours, heading/body font) shared by all projects, chosen per project or none, "Apply Brand to Text"; Properties panel; overlay and music lanes; FFmpeg compositing (`overlay`, alpha fades) and mixing (`amix`, `adelay`, `afade`, limiter); project schema v4 |
-| 6 | Transitions, motion & layer preview | More `xfade` transition types, fade from/to black at the start/end, simple overlay motion (slide/pop/zoom in), the preview monitor in the output frame showing overlays and playing music and volume changes, drag overlays on the preview, drag/trim overlay and music items on the timeline |
-| 7 | Advanced audio | Voice-over lane (import; recording if feasible), automatic ducking of music under voice/original speech, loudness normalisation (EBU R128) on export, waveforms on the music lane |
-| 8 | Performance | Proxy generation for heavy footage, cache size limits, render queue, chunked rendering for very long timelines |
-| 9 | Templates | Project templates (layout, styles, intro/outro), template gallery, import/export of templates and brand profiles |
-| 10 | Integration framework | Provider interface, adapters (OpenAI, Gemini, Anthropic, OpenAI-compatible, a speech-to-text service), keyring credential storage, test-connection, per-task provider selection, consent dialog, usage limits, offline/failed-provider handling |
-| 11 | Local analysis | OpenCV scene detection, blur/brightness/shake scoring, best-frame selection, silence detection — all local |
-| 12 | AI-assisted workflows | AI proposals as recipe diffs (shot ordering, captions, scripts, titles), transcription → captions, accept/reject/revise UI, preview before export |
-| 13 | Version history | Project snapshots, compare/restore, revision requests |
-| 14 | Packaging | PyInstaller build, FFmpeg bundling decision (licence review), installer, first-run setup |
-| 15 | Extensions | Extension/plugin mechanism for new workflows, templates and providers |
+| 6 | Approval & export workflow | **(complete)** Review & Export window: export presets (9:16, 16:9, 1:1, 4:5 with configurable resolution, frame rate, fit, quality; built-in + user presets), low-resolution watermarked preview played inside the app, approve / request changes (checklist kept with the project) / back to editing, approval required before the final render (setting, on by default) and bound to a content fingerprint of exactly what was previewed, distinct final export with progress and cancel, never overwrite without asking, export history per project, free-space checks before and during rendering with clear disk-full handling, no publishing or uploading; project schema v5 |
+
+Later phases are written by the user, one at a time; no later phase is planned here.
+Ideas noted during earlier phases (not scheduled, not a commitment): more transition
+types, fades from/to black, overlay motion, a layer-aware preview monitor and dragging
+overlays, voice-over and ducking, loudness normalisation, proxies and a render queue,
+templates, the provider/AI integration framework with OS credential storage and consent,
+local analysis, version history, packaging, extensions.
 
 Phases may be split further when a phase proves too large; scope changes are recorded
 in this file and in `CHANGELOG.md`. The user may redefine a phase's scope; the roadmap is
@@ -206,27 +207,58 @@ Phase 4 also took the cut/crossfade transitions the user asked for; Phase 5 — 
 defined it — combined text/graphics, brand profiles and background music/mixing, so the
 former "Audio" phase keeps only the advanced audio work, the former "Templates & brand
 profiles" phase keeps templates, and the remaining transitions and overlay animation
-moved to Phase 6).
+moved to Phase 6; Phase 6 — as the user defined it — became the approval and export
+workflow, and from then on the user writes every phase brief).
 
-## 7. Phase 6 proposal (awaiting user instructions and approval)
+## 7. Phase 6 — Approval & export workflow (as implemented)
 
-Suggested scope — Transitions, motion & layer preview (building on the Phase 5 layers):
+The user's brief: a reliable review and approval workflow — low-resolution preview before
+the final render, watched inside the application, return to editing, manual change
+requests, clearly separate preview and final export, approval required when the setting
+is on, progress, cancellation, configurable export presets (9:16, 16:9, 1:1, 4:5;
+resolution and frame rate), export history, never publish automatically, never overwrite
+without approval, safe handling of insufficient storage, the complete workflow tested from
+imported footage to an approved final MP4.
 
-1. **More transitions** between clips from FFmpeg `xfade`: fade through black/white,
-   wipes, slides, circle open/close, dissolve — chosen per clip like the crossfade, with
-   the same overlap rules and undo.
-2. **Fade from/to black** at the start and end of the video (picture and sound).
-3. **Overlay motion**: simple entrance/exit animations for text, logos and shapes
-   (slide in from an edge, pop/scale, zoom) as time-based FFmpeg expressions on the
-   overlay position/size — the text itself stays a Qt-drawn image.
-4. **Layer preview**: the preview monitor shows the project's output frame (Fit/Fill as
-   exported) with overlays drawn on top, and plays music with the mix and per-clip
-   volume applied, so the result can be checked without a Preview Render.
-5. **Direct manipulation**: drag an overlay on the preview to move it; drag overlay and
-   music items on their lanes to change start time; drag their edges to change duration.
-6. Tests: transition graph and timing (unit), real renders sampled at transition and
-   animation frames (integration), preview compositing and dragging (UI). Project schema
-   v5 with migration if new fields are needed.
+Design:
 
-Not included (later phases): voice-over and ducking (Phase 7), proxies and render queue
-(Phase 8), templates (Phase 9), any AI/cloud feature (Phase 10+).
+- **Export presets** (`core/export_presets.py`): aspect ratio + *shorter-side* resolution
+  (so one number works for every shape: 1080 → 1080×1920, 1920×1080, 1080×1080,
+  1080×1350) + frame rate + Fit/Fill + default quality. Six built-ins (read-only, ids
+  `builtin-…`); user presets in `%APPDATA%\CreativeStudio\export_presets.json`. "Project
+  format" uses the Project Settings instead of a preset.
+- **Content fingerprint** (`core/review.py`): SHA-256 of the timeline (clips, trims,
+  transitions, overlays, music, mix), the media it uses (path + file fingerprint) and the
+  output profile, with numbers normalised so saving/loading does not change it. Quality
+  and encoder are excluded (same content, different compression).
+- **Review state** (in `project.json`, schema v5): the last preview's fingerprint, file,
+  time, format and size; the approved fingerprint; the fingerprint changes were requested
+  for; the change-request checklist. The status — *no preview*, *preview outdated*,
+  *awaiting approval*, *changes requested*, *approved* — is computed by comparing these
+  with the current fingerprint, so any edit (or a different format) automatically
+  outdates a preview, and an undo back to the approved content restores the approval.
+- **ReviewService** (`services/review_service.py`): presets, preview, approve, change
+  requests, `final_blocker()` and `render_final()` (refuses without approval when
+  `require_approval` is on), export history. It listens for render completion
+  (`RenderService.add_completion_listener`, called on the worker thread before the job
+  finishes) to record previews and final exports.
+- **Previews**: unique files `cache\previews\preview-<time>-<id>.mp4` (older ones are
+  removed once the new one is recorded), at most 540 px high, fastest x264 settings, with
+  a Qt-drawn "PREVIEW · low resolution · not the final video" watermark. Played by
+  the existing background-decoding `PlaybackEngine` in `ui/widgets/review_player.py`.
+- **Export history** (`storage/export_history.py`): `<project>\export_history.json`,
+  written immediately, one record per final export attempt (completed / failed /
+  cancelled) with format, quality, encoder, length, size, render time, approval and the
+  failure reason; removing a record never deletes the video.
+- **Storage safety** (`services/render_service.py`): the free-space check runs before the
+  job is submitted (clear refusal), again inside the job, and every 2 s while FFmpeg runs
+  (`_SpaceWatch`: below 64 MB the render is stopped). "No space left" from FFmpeg or
+  `ENOSPC` while moving the file into place become one clear disk-full message, and the
+  unfinished file is removed.
+- **UI**: `ui/dialogs/review_window.py` (non-modal Review & Export window),
+  `ui/dialogs/preset_dialog.py`, `ui/dialogs/export_history_dialog.py`; the old Export
+  dialog was replaced by the window. `RenderController` owns the prompts (replaced in
+  tests).
+
+Not included: publishing or uploading of any kind (by rule), batch export of several
+presets at once, side-by-side comparison of two previews.

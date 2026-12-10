@@ -123,6 +123,17 @@ class ProjectService:
             self._dirty = True
         self._notify()
 
+    def update_review(self, change) -> object:
+        """Apply ``change(review_state)`` under the project lock (any thread), mark the
+        project changed and notify. Returns what ``change`` returns."""
+        with self.lock:
+            if self._project is None:
+                raise ProjectError("no project open", user_message="Open or create a project first.")
+            result = change(self._project.review)
+            self._dirty = True
+        self._notify()
+        return result
+
     def mark_dirty(self) -> None:
         if not self._dirty:
             self._dirty = True

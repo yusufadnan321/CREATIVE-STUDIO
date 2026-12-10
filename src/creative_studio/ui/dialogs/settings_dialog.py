@@ -12,6 +12,7 @@ import logging
 from pathlib import Path
 
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -97,12 +98,19 @@ class SettingsDialog(QDialog):
         self.log_level.addItems(VALID_LOG_LEVELS)
         self.log_level.setCurrentText(settings.log_level)
 
+        self.require_approval = QCheckBox("Require approval of a preview before the final export", self)
+        self.require_approval.setObjectName("requireApproval")
+        self.require_approval.setChecked(settings.require_approval)
+        self.require_approval.setToolTip("When on, Render Final Video is only possible after you watched a "
+                                         "preview of exactly the current project and approved it.")
+
         form = QFormLayout()
         form.addRow("FFmpeg executable:", self.ffmpeg_row)
         form.addRow("FFprobe executable:", self.ffprobe_row)
         form.addRow("", test_row)
         form.addRow("Cache folder:", self.cache_row)
         form.addRow("Log level:", self.log_level)
+        form.addRow("Export:", self.require_approval)
 
         note = QLabel("Leave a path empty to use the default. Original media is never "
                       "written to the cache folder.", self)
@@ -126,6 +134,7 @@ class SettingsDialog(QDialog):
         s.ffprobe_path = self.ffprobe_row.value()
         s.cache_dir = self.cache_row.value()
         s.log_level = self.log_level.currentText()
+        s.require_approval = self.require_approval.isChecked()
         return s
 
     def accept(self) -> None:

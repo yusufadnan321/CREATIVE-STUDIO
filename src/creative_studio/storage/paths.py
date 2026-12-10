@@ -44,6 +44,11 @@ class AppPaths:
         """The user's saved text styles."""
         return self.settings_dir / "text_styles.json"
 
+    @property
+    def presets_file(self) -> Path:
+        """The user's own export presets (built-in presets are part of the app)."""
+        return self.settings_dir / "export_presets.json"
+
     @classmethod
     def under(cls, root: Path) -> AppPaths:
         """All directories inside a single root folder."""

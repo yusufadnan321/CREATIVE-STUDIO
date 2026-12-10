@@ -44,6 +44,8 @@ class AppSettings:
     low_disk_space_gb: float = 2.0   # warn when the project drive has less free space
     preview_height: int = 540        # preview decode height; lower = lighter on the CPU
     preview_volume: int = 80         # 0–100
+    require_approval: bool = True    # final export only after a preview was approved
+    last_preset_id: str | None = None  # export preset chosen last time (None = project format)
 
     def validate(self) -> list[str]:
         """Reset invalid fields to defaults; return the names of fields that were reset."""
@@ -76,6 +78,12 @@ class AppSettings:
         if isinstance(volume, bool) or not isinstance(volume, int) or not 0 <= volume <= 100:
             self.preview_volume = defaults.preview_volume
             reset.append("preview_volume")
+        if not isinstance(self.require_approval, bool):
+            self.require_approval = defaults.require_approval
+            reset.append("require_approval")
+        if self.last_preset_id is not None and not isinstance(self.last_preset_id, str):
+            self.last_preset_id = None
+            reset.append("last_preset_id")
         self.schema_version = SETTINGS_SCHEMA_VERSION
         return reset
 

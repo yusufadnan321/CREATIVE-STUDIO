@@ -64,3 +64,11 @@ class TimelineSignals(QObject):
     def __init__(self, timeline: TimelineService, parent: QObject | None = None) -> None:
         super().__init__(parent)
         timeline.add_listener(self.changed.emit)
+
+
+class ReviewSignals(QObject):
+    changed = Signal()  # review state, change requests, presets or export history changed
+
+    def __init__(self, review, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        review.add_listener(self.changed.emit)

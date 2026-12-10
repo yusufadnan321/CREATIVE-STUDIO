@@ -34,7 +34,7 @@ class Preset:
 
 
 PRESETS = (
-    Preset("Vertical 9:16 — Reels / Shorts / TikTok (1080×1920)", 1080, 1920),
+    Preset("Vertical 9:16 — phone / short-form video (1080×1920)", 1080, 1920),
     Preset("Horizontal 16:9 — Full HD (1920×1080)", 1920, 1080),
     Preset("Square 1:1 (1080×1080)", 1080, 1080),
     Preset("Portrait 4:5 — feed posts (1080×1350)", 1080, 1350),
