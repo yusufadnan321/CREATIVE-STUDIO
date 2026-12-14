@@ -15,6 +15,7 @@ from pathlib import Path
 from creative_studio.graphics.overlay_renderer import rasterize
 from creative_studio.media.ffmpeg_locator import FFmpegInfo, FFmpegLocator
 from creative_studio.media.preview import FFmpegPreviewBackend
+from creative_studio.services.ai_edit_service import AIEditService
 from creative_studio.services.ai_service import AIService
 from creative_studio.services.brand_service import BrandService
 from creative_studio.services.environment import EnvironmentService
@@ -74,6 +75,7 @@ class AppContext:
     brands: BrandService = None                   # type: ignore[assignment]
     review: ReviewService = None                  # type: ignore[assignment]
     ai: AIService = None                          # type: ignore[assignment]  # optional features
+    ai_edit: AIEditService = None                 # type: ignore[assignment]
 
     def __post_init__(self) -> None:
         if self.timeline is None:
@@ -93,6 +95,8 @@ class AppContext:
             self.ai = AIService(AIConfigStore(self.base_paths.ai_providers_file),
                                 UsageStore(self.base_paths.ai_usage_file), CredentialStore(), self.jobs,
                                 self.projects, tools_from(self.environment))
+        if self.ai_edit is None:
+            self.ai_edit = AIEditService(self.ai, self.projects, self.timeline, self.media, self.brands.styles)
 
     @classmethod
     def create(cls, base_paths: AppPaths, settings_store: SettingsStore, settings: AppSettings) -> AppContext:

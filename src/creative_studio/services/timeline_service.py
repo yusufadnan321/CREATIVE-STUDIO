@@ -24,6 +24,7 @@ from creative_studio.core.commands import (
     RemoveClips,
     RemoveItems,
     ReplaceItems,
+    ReplaceTimeline,
     SetAudioMix,
     SetClipRange,
     SetClipVolume,
@@ -263,6 +264,17 @@ class TimelineService:
             if ids:
                 self._push(RemoveItems("overlays", ids, "Remove Overlay" if len(ids) == 1
                                        else f"Remove {len(ids)} Overlays"))
+
+    def replace_timeline(self, new: Timeline, text: str) -> None:
+        """Replace the whole timeline content with ``new`` (one undo step). Every clip and
+        music clip must use media of the open project."""
+        with self._projects.lock:
+            project = self._require_project()
+            known = {m.id for m in project.media}
+            if any(c.media_id not in known for c in [*new.clips, *new.music]):
+                raise EditError("unknown media in new timeline",
+                                user_message="The change refers to media that is no longer in the project.")
+            self._push(ReplaceTimeline(new, text))
 
     # ---------------------------------------------------------------- music
     def add_music(self, media_id: str, start: float = 0.0, source_in: float = 0.0,

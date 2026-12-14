@@ -42,6 +42,7 @@ class AITask:
     line_results: bool = False       # one result per line (e.g. titles) → can be added as text
     text_style: str = "Title"        # style for "Add as Text"
     placeholder: str = ""
+    assistant: bool = True           # listed in the AI Assistant (False: used by another window)
 
 
 @dataclass
@@ -62,6 +63,10 @@ _TASKS: dict[str, AITask] = {}
 
 def register_task(task: AITask) -> None:
     _TASKS[task.id] = task
+
+
+def assistant_tasks() -> list[AITask]:
+    return [t for t in _TASKS.values() if t.assistant]
 
 
 def tasks() -> list[AITask]:
@@ -149,3 +154,9 @@ for _t in (
            placeholder="Audience, platform, tone"),
 ):
     register_task(_t)
+
+# The AI Edit window's task (structured editing recipe; see ai.edit_prompt and core.recipe).
+register_task(AITask(
+    "edit_recipe", "AI edit proposal (editing recipe)",
+    "Describe and categorise the selected footage and propose a complete edit as a structured recipe.",
+    "Propose an edit of the selected footage as an editing recipe.", includes=frozenset(), assistant=False))

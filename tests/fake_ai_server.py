@@ -75,3 +75,32 @@ GEMINI_ANSWER = {"modelVersion": "gemini-test", "candidates": [{"finishReason": 
     "parts": [{"text": "Scene 1: a beach"}]}}], "usageMetadata": {"promptTokenCount": 300, "candidatesTokenCount": 20}}
 GEMINI_MODELS = {"models": [{"name": "models/gemini-test", "supportedGenerationMethods": ["generateContent"]},
                             {"name": "models/embed-only", "supportedGenerationMethods": ["embedContent"]}]}
+
+
+def sample_recipe(video="F1", photo="F2", music="F3") -> dict:
+    """A typical, valid editing recipe for footage F1 (video ≥ 2 s), F2 (photo), F3 (audio)."""
+    return {
+        "summary": "Short promo: beach clip, then the photo with a title.",
+        "footage": [
+            {"ref": video, "description": "Waves on a beach", "category": "place / scenery", "seen": True,
+             "suggested_use": "opening"},
+            {"ref": photo, "description": "A shop front", "category": "place / scenery", "seen": True,
+             "suggested_use": "closing"},
+            {"ref": music, "description": "", "category": "other", "seen": False, "suggested_use": "background"}],
+        "sequence": [
+            {"ref": video, "source_start": 0.2, "source_end": 1.8, "role": "opening",
+             "transition_to_next": "crossfade", "transition_seconds": 0.5, "reason": "strong start"},
+            {"ref": photo, "source_start": 0, "source_end": 2.0, "role": "closing",
+             "transition_to_next": "cut", "transition_seconds": 0, "reason": "ends on the shop"}],
+        "texts": [
+            {"text": "Summer at the beach", "start": 0.0, "duration": 1.5, "style": "Title", "reason": "hook"},
+            {"text": "Visit us today", "start": 1.5, "duration": 1.4, "style": "Caption", "reason": "call to action"}],
+        "music": [{"ref": music, "start": 0.0, "source_start": 0.0, "volume": 0.7, "fade_in": 0.5, "fade_out": 0.8,
+                   "reason": "calm mood"}],
+        "notes": "Check that the title is readable.",
+    }
+
+
+def openai_answer(text: str) -> dict:
+    return {"model": "gpt-test", "choices": [{"finish_reason": "stop", "message": {"content": text}}],
+            "usage": {"prompt_tokens": 900, "completion_tokens": 300}}

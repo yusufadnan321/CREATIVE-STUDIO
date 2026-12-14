@@ -60,6 +60,10 @@ class OpenAIAdapter:
                                              {"role": "user", "content": content}]}
         # OpenAI's current parameter; most compatible servers only know the older name.
         body["max_tokens" if self.compatible else "max_completion_tokens"] = request.max_output_tokens
+        if request.schema_json:
+            # Structured Outputs (also understood by common compatible servers such as Ollama).
+            body["response_format"] = {"type": "json_schema", "json_schema": {
+                "name": request.schema_name or "answer", "strict": True, "schema": request.schema}}
         return body
 
     def complete(self, request: AIRequest) -> AIResponse:

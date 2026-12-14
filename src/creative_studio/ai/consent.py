@@ -47,7 +47,7 @@ class PreparedRequest:
     def digest(self) -> str:
         h = hashlib.sha256()
         for part in (self.id, self.provider.id, self.provider.kind.value, self.model, self.endpoint, self.request.system,
-                     self.request.text, str(self.request.max_output_tokens)):
+                     self.request.text, str(self.request.max_output_tokens), self.request.schema_json):
             h.update(part.encode("utf-8"))
             h.update(b"\0")
         for image in self.request.images:

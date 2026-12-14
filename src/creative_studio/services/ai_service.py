@@ -283,11 +283,7 @@ class AIService:
             if INCLUDE_FRAMES in includes and limits.max_images > 0:
                 images = self._stills(ctx, snapshot, tools, cache, limits.max_images)
             system, text = build_prompt(t, user_text, snapshot, includes, [i.label for i in images])
-            if len(system) + len(text) > limits.max_input_chars:
-                raise AIError("too long", category="limit",
-                              user_message=f"The request would have {len(system) + len(text):,} characters; the "
-                                           f"limit for “{provider.name}” is {limits.max_input_chars:,}. "
-                                           "Include less, or raise the limit in AI Providers.")
+            self._check_size(provider, system, text)
             included = [INCLUDE_LABELS[k] for k in INCLUDE_LABELS if k in includes and k != INCLUDE_FRAMES]
             if images:
                 included.append(f"{len(images)} still image(s), up to 512 px, JPEG")
@@ -296,6 +292,60 @@ class AIService:
             request = AIRequest(system, text, tuple(images), limits.max_output_tokens)
             return PreparedRequest(provider, t.id, t.name, endpoint, request, tuple(included))
         return self._jobs.submit(f"Prepare {t.name}", work, tag=JOB_TAG)
+
+    def prepare_structured(self, task_id: str, build: Callable[[set[str]], tuple[str, str, list[str]]], *,
+                           stills: list[tuple[str, str, float, str]] = (), schema_json: str = "",
+                           schema_name: str = "", provider_id: str | None = None,
+                           model: str | None = None) -> JobSnapshot:
+        """Like :meth:`prepare`, for callers that build their own prompt (e.g. the AI edit
+        recipe). ``stills``: (key, media id, source time, label) — at most the provider's
+        image limit are made. ``build(keys of stills actually made)`` returns
+        (system, text, list of what is included). Sends nothing."""
+        t = task(task_id)
+        provider = self._resolve(task_id, provider_id, model)
+        self._key_for(provider)
+        endpoint = provider.base_url or registry.kind_info(provider.kind).default_base_url
+        limits = provider.limits
+        cache = self._projects.cache_dir
+        stills = list(stills)
+        tools = self._tools() if stills else None
+        if stills and tools is None:
+            raise AIError("no ffmpeg", category="config",
+                          user_message="Still images need FFmpeg (see the FFmpeg status in the status bar).")
+        with self._projects.lock:
+            project = self._projects.project
+            media = {m.id: m for m in project.media} if project else {}
+
+        def work(ctx: JobContext) -> PreparedRequest:
+            images: list[AIImage] = []
+            made: set[str] = set()
+            work_dir = (cache or Path.cwd()) / STILLS_DIR_NAME
+            for key, media_id, time, label in stills[:limits.max_images]:
+                ctx.check_cancelled()
+                item = media.get(media_id)
+                if item is None or item.status is MediaStatus.MISSING or item.media_type is MediaType.AUDIO:
+                    continue
+                ctx.report(len(images) / max(len(stills), 1), f"Making still image {len(images) + 1}…")
+                data = extract_jpeg(tools.ffmpeg.path, Path(item.path), time, work_dir)
+                if data:
+                    images.append(AIImage(data, label))
+                    made.add(key)
+            system, text, included = build(made)
+            self._check_size(provider, system, text)
+            if images:
+                included = [*included, f"{len(images)} still image(s), up to 512 px, JPEG"]
+            request = AIRequest(system, text, tuple(images), limits.max_output_tokens, schema_json, schema_name)
+            return PreparedRequest(provider, t.id, t.name, endpoint, request, tuple(included))
+        return self._jobs.submit(f"Prepare {t.name}", work, tag=JOB_TAG)
+
+    @staticmethod
+    def _check_size(provider: ProviderConfig, system: str, text: str) -> None:
+        limit = provider.limits.max_input_chars
+        if len(system) + len(text) > limit:
+            raise AIError("too long", category="limit",
+                          user_message=f"The request would have {len(system) + len(text):,} characters; the "
+                                       f"limit for “{provider.name}” is {limit:,}. "
+                                       "Include less, or raise the limit in AI Providers.")
 
     def _stills(self, ctx: JobContext, snapshot: ProjectSnapshot, tools: FFmpegInfo, cache: Path | None,
                 limit: int) -> list[AIImage]:

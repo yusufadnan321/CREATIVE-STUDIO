@@ -98,6 +98,8 @@ class MainWindow(QMainWindow):
         self.renderer.busy_changed.connect(lambda _busy: self.on_project_changed())
         self.ai = AIController(context, self, overlays=self.overlays)
         self.ai.status_message.connect(lambda text: self.statusBar().showMessage(text, 8000))
+        self.ai.library_selection = self.media_panel.selected_ids
+        self.media_panel.ai_edit_requested.connect(self.ai.open_edit)
         self._default_state = QByteArray(self.saveState())
 
         self.job_progress = JobProgressWidget(context.jobs, self)
@@ -214,6 +216,9 @@ class MainWindow(QMainWindow):
         ai_menu = bar.addMenu("&AI")
         ai_menu.addAction(self._action("AI &Assistant…", self.ai.open_assistant, QKeySequence("Ctrl+Shift+A"),
                                        name="aiAssistantAction"))
+        ai_menu.addAction(self._action("AI &Edit Assistant…", lambda: self.ai.open_edit(),
+                                       QKeySequence("Ctrl+Alt+A"), name="aiEditAction"))
+        ai_menu.addSeparator()
         ai_menu.addAction(self._action("AI &Providers…", self.ai.open_providers, name="aiProvidersAction"))
 
         help_menu = bar.addMenu("&Help")

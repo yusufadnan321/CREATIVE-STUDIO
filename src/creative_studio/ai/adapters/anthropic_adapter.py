@@ -41,8 +41,11 @@ class AnthropicAdapter:
                                          "data": base64.b64encode(image.data).decode("ascii")}}
             for image in request.images]
         content.append({"type": "text", "text": request.text})
-        return {"model": self.config.model, "max_tokens": request.max_output_tokens, "system": request.system,
-                "messages": [{"role": "user", "content": content}]}
+        body: dict[str, Any] = {"model": self.config.model, "max_tokens": request.max_output_tokens,
+                                "system": request.system, "messages": [{"role": "user", "content": content}]}
+        if request.schema_json:
+            body["output_config"] = {"format": {"type": "json_schema", "schema": request.schema}}
+        return body
 
     def complete(self, request: AIRequest) -> AIResponse:
         data = request_json("POST", f"{self.base_url}/v1/messages", self._headers(), self.body(request),

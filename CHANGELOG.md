@@ -2,6 +2,46 @@
 
 All notable changes are recorded here, grouped by phase.
 
+## Phase 8 — AI-assisted editing workflow (2026-12-14)
+
+### Added
+- `core/recipe.py`: editing-recipe schema, dataclasses, validation (`parse_recipe`,
+  `validate_recipe`, `revalidate`), `build_timeline`, `planned_duration`, `describe_changes`.
+- `ai/edit_prompt.py`: the recipe prompt; `ai.tasks`: task `edit_recipe` (shown in Task
+  Models, not in the AI Assistant) and `assistant_tasks()`.
+- Structured outputs: `AIRequest.schema_json` / `schema_name`; adapters send OpenAI
+  `response_format` (json_schema, strict), Anthropic `output_config.format`, Gemini
+  `responseMimeType` + `responseJsonSchema`; the schema is part of the consent digest.
+- `AIService.prepare_structured`; `services/ai_edit_service.py` (`AIEditService`,
+  `EditSession`; `AppContext.ai_edit`).
+- `core/commands.ReplaceTimeline` and `TimelineService.replace_timeline` (one undo step).
+- UI: `ui/dialogs/ai_edit_window.py` (AI Edit Assistant), `ui/widgets/ai_proposal_view.py`;
+  AI menu *AI Edit Assistant…* (Ctrl+Alt+A); Media Library context menu *AI Edit with
+  Selected…*; Settings checkbox *Ask for confirmation before applying an AI edit
+  proposal* (`confirm_ai_apply`, default on).
+- Tests: `test_recipe`, `test_ai_edit_service`, `test_ai_edit_ui`, `test_ai_edit_real`
+  (real project → exported MP4), structured-output adapter test, settings tests;
+  `fake_ai_server.sample_recipe` / `openai_answer`. Total 558 passed + 1 skipped.
+- `docs/MANUAL_TESTS.md`: Phase 8 checklist.
+
+### Changed
+- The AI Assistant lists only its own tasks (`assistant_tasks()`).
+- `AIService.prepare` shares the input-size check with `prepare_structured`.
+- `test_ai_ui` / `test_main_window`: the AI menu has a third entry.
+- `PROJECT_PLAN.md` §6 Phase 8 row and §9 design; `PROJECT_RULES.md` rules 3.16–3.17.
+
+### Decisions
+- The AI answers with data in a closed schema; the app validates every value and turns
+  only accepted, re-validated items into ordinary timeline objects. The render engine is
+  unchanged, so AI output never reaches FFmpeg.
+- Applying is always a user action; the configurable part is an extra confirmation with
+  a summary (on by default). There is no auto-apply option.
+- One still per video/photo keeps requests small and cheap; descriptions of footage the
+  AI did not see are marked.
+
+### Dependencies
+- None added.
+
 ## Phase 7 — AI & external API integration (2026-12-11)
 
 ### Added

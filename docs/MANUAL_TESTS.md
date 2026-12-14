@@ -162,3 +162,25 @@ small request to your provider and **may cost money** — only do them if you ag
 | 7.15 | Remove the provider (confirm) | Gone from the list; the "CreativeStudio AI" entry for it is gone from Credential Manager | ✅ fake store (assistant); ☐ **user check with the real store** |
 | 7.16 | Task Models tab: choose another provider/model for Captions | The assistant shows that provider/model for Captions | ✅ UI test (assistant); ☐ user check |
 | 7.17 | Optional: `$env:CREATIVE_STUDIO_TEST_REAL_KEYRING = "1"; .\.venv\Scripts\python -m pytest tests\integration\test_credentials_real.py` | 1 passed (writes and deletes one dummy entry "CreativeStudio AI test") | ☐ not run (needs your approval) |
+
+## Phase 8 — AI-assisted editing workflow
+
+No real provider was contacted during development. Steps marked **real key** send
+footage information (and, if ticked, small still images) to your provider and **may cost
+money** — only do them if you agree.
+
+| # | Step | Expected | Result |
+|---|---|---|---|
+| 8.1 | With no provider enabled: AI → AI Edit Assistant… (Ctrl+Alt+A) | Window says AI editing is optional; *Review & Send…* disabled; all manual editing works | ✅ UI test (assistant); ☐ user check |
+| 8.2 | Select 3–5 items in the Media Library → right-click → AI Edit with Selected… | The window opens with exactly those items ticked | ✅ UI test (assistant); ☐ user check |
+| 8.3 | Describe the video, Review & Send… → Cancel in the consent dialog | Consent shows the footage list (F1…), what is included and the stills; "Not sent. Nothing was changed." | ✅ UI test + screenshot (assistant); ☐ user check |
+| 8.4 | **Real key** (OpenAI, Anthropic, Gemini or a local endpoint): Review & Send… → Send | A proposal appears: Overview with checks and the structured recipe; Footage, Sequence, Text & Captions and Music tabs filled. If the provider rejects the structured-output option, its error is shown | ✅ fake server (assistant); ☐ **user check per provider you use — Gemini especially** |
+| 8.5 | Check the footage descriptions against your footage | Descriptions match what the stills show; items without a still say "no — guess from file info" | ☐ **user check with a real key** |
+| 8.6 | Change a clip's From/To, move a clip up, untick a caption, edit a title text | The planned length and counts update | ✅ UI test (assistant); ☐ user check |
+| 8.7 | Apply Accepted… → No; then Apply Accepted… → Yes | No: nothing changes. Yes: the timeline shows the accepted clips, texts and music | ✅ UI test (assistant); ☐ user check |
+| 8.8 | Edit → Undo (Ctrl+Z) | The timeline is exactly as before the AI edit | ✅ unit + UI tests (assistant); ☐ user check |
+| 8.9 | Request Revision… "make it shorter" → Send | Consent again; the request contains the previous proposal with your decisions; a revised proposal appears | ✅ UI test (assistant); ☐ user check with a real key |
+| 8.10 | Reject Proposal | Proposal cleared, nothing changed | ✅ UI test (assistant); ☐ user check |
+| 8.11 | After applying: Review & Export → Make Preview → Approve → Render Final Video | A normal MP4 with the AI-proposed order, trims, crossfades, texts and music | ✅ integration test + scripted real app, 12.1 s 1920×1080 MP4 (assistant); ☐ **user: watch the result** |
+| 8.12 | Tools → Settings → untick "Ask for confirmation before applying…" → Apply Accepted… | Applied without the summary dialog (still only when you press the button) | ✅ UI test (assistant); ☐ user check |
+| 8.13 | Add after the current clips (instead of Replace) | Existing clips stay; the AI clips follow them | ✅ unit + UI tests (assistant); ☐ user check |

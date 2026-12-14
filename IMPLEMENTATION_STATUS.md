@@ -1,10 +1,10 @@
 # Implementation Status
 
-_Last updated: 2026-12-11_
+_Last updated: 2026-12-14_
 
 ## Current phase
 
-**Phase 7 — AI & external API integration: complete.** Waiting for the user's Phase 8
+**Phase 8 — AI-assisted editing workflow: complete.** Waiting for the user's Phase 9
 brief and approval (the user writes every phase; no next phase is proposed).
 
 ## Completed
@@ -92,6 +92,63 @@ Issues found and fixed during Phase 3:
 | Render: overlay PNGs written to the job's working folder, looped still inputs, alpha fades, placed at their time with `overlay` (`eof_action=pass`); music inputs trimmed with `-ss/-t`, resampled, volume, `afade`, `adelay`, mixed with `amix normalize=0` + peak limiter; muted clips use silence; missing music files block the render with their names; everything cut at the video end, timings on whole frames | `media/render_layers.py`, `media/render.py`, `services/render_service.py` | ✅ unit + ✅ integration |
 | UI: overlay and music lanes under the video track (overlapping items stacked in rows; click/Ctrl+click select, double-click edit, Delete, context menu); second toolbar row (Add Text ▾ styles, Add Logo, Add Image…, Add Shape ▾, Add Music…); Edit menu actions (Ctrl+Shift+T, Ctrl+M); overlay editor with live preview over a video still (decoded in the background); music editor; **Properties** panel (clip volume/mute, item summary + Edit/Remove, audio mix, brand choice, Apply Brand to Text); **Tools → Brand Profiles…** (list, new, edit, delete, use in this project) | `ui/overlay_controller.py`, `ui/dialogs/overlay_dialog.py`, `ui/dialogs/music_dialog.py`, `ui/dialogs/brand_dialog.py`, `ui/panels/properties_panel.py`, `ui/panels/timeline_panel.py`, `ui/widgets/timeline_view.py`, `ui/main_window.py` | ✅ UI |
 
+### Phase 8 — AI-assisted editing workflow
+| Feature | Module | Tested |
+|---|---|---|
+| Structured editing recipe: strict JSON Schema; footage notes (description, category, seen), sequence (footage, source range, role opening/middle/closing, transition cut/crossfade + length, reason), texts and captions (text, start, duration, style), music (start, position in file, volume, fades), summary, notes | `core/recipe.py` | ✅ unit |
+| Validation of all AI data: JSON extraction with size cap, NaN/Infinity refused, references only to selected footage of the right type, finite numbers clamped to the real media, photo 0.5–30 s, crossfade 0.2–2 s, texts inside the video and ≤ 200 chars, control/direction characters removed, enums enforced, unknown fields ignored, "seen" and accept marks decided by the app, visible warnings for every fix/drop; re-validation of the user's edited recipe | `core/recipe.py` | ✅ unit (incl. command/filter/path injection attempts) |
+| Recipe → timeline (accepted items only; replace keeps logos/shapes; append shifts texts/music), applied with the new `ReplaceTimeline` command as one undo step; media existence checked | `core/recipe.py`, `core/commands.py`, `services/timeline_service.py` | ✅ unit |
+| Structured outputs per provider: OpenAI/compatible `response_format` json_schema strict, Anthropic `output_config.format`, Gemini `responseMimeType` + `responseJsonSchema`; schema included in the digest the user approves | `ai/base.py`, `ai/adapters/*`, `ai/consent.py` | ✅ unit (fake server) |
+| Recipe prompt (rules, goal, target length, output format, footage list F1…, schema; revisions with previous recipe + decisions + feedback) | `ai/edit_prompt.py` | ✅ unit |
+| `AIService.prepare_structured` (shared key check, limits, stills, consent object) and `AIEditService` (session, prepare, send, parse incl. truncation, preview, apply incl. accepted categories) | `services/ai_service.py`, `services/ai_edit_service.py` | ✅ unit + integration |
+| UI: **AI Edit Assistant** window (footage checklist, library selection, goal, length, file names/stills options, provider/model, Review & Send… with consent, progress/Cancel); complete proposal with Overview (summary, checks, recipe JSON), Footage, Sequence (Move Up/Down), Text & Captions and Music tables with Use checkboxes and editors; Apply Accepted… (replace/append, confirmation summary), Request Revision…, Reject Proposal; AI menu *AI Edit Assistant…* (Ctrl+Alt+A); Media Library *AI Edit with Selected…*; Settings *Ask for confirmation before applying an AI edit proposal* (default on) | `ui/dialogs/ai_edit_window.py`, `ui/widgets/ai_proposal_view.py`, `ui/ai_controller.py`, `ui/panels/media_library_panel.py`, `ui/main_window.py`, `storage/settings.py`, `ui/dialogs/settings_dialog.py` | ✅ UI + scripted real app + screenshots |
+
+### Test results (executed 2026-12-14)
+`.venv\Scripts\python -m pytest` → **558 passed, 1 skipped in ~115 s**
+(unit 404, UI 103, integration 52 incl. the skipped opt-in Credential Manager test).
+`python -m creative_studio --smoke-test` → exit code 0.
+
+Phase 8 tests (41 new):
+- Unit `test_recipe` (19): schema is strict-compatible; valid recipe round trip and
+  planned length; JSON in fences/preamble; empty, broken, NaN/Infinity, oversized and
+  non-object answers; unknown footage (F9, `../../windows/system32`, `C:\secret.mp4`)
+  and wrong types (audio in the sequence, video as music) dropped; times clamped to the
+  real footage; non-numbers drop the item; injection-looking transitions/styles/roles
+  replaced by safe values, shell/FFmpeg-looking text kept as plain on-screen text;
+  the AI cannot pre-accept or claim to have seen footage; texts outside the video;
+  limits; empty sequence; re-validation keeps decisions and requires an accepted clip;
+  timeline building (replace keeps logos, only accepted items; append shifts).
+- Unit `test_ai_edit_service` (11): request lists only selected footage, no names/paths
+  unless allowed, schema attached, nothing sent at prepare; structured request + validated
+  proposal, nothing applied by itself; apply with modifications/rejections/categories as
+  one undo step (undo restores exactly); append mode; nothing changes when no clip is
+  accepted; unusable, wrong-footage and truncated answers; revision contains decisions
+  and feedback; stills labelled F1/F2 (middle frame, no audio); needs visual footage and
+  an enabled provider; missing files not offered; unknown media refused.
+- Unit adapters (+1): structured-output parameters for all four provider types. Settings (+1).
+- UI `test_ai_edit_ui` (7) + settings dialog (+1): menu/shortcut, library selection, AI
+  optional and manual editing unaffected; consent declined → nothing sent; the complete
+  proposal (all tabs), modify/reject/reorder/category, confirmation declined → nothing
+  applied, accepted → applied, undo; confirmation off + append; revision (decisions and
+  feedback sent) and reject; unusable answer and provider quota error shown.
+- Integration `test_ai_edit_real` (1): **real project, real FFmpeg**: footage imported,
+  selected (one item left out), real still images (sent only to the local fake
+  provider, bytes compared), recipe with a hostile extra entry (dropped), user edits,
+  applied, Phase 6 preview → approval → **final MP4** (H.264 + AAC, length 3.6 s =
+  planned), the title verified in the picture by comparing with a render without texts
+  (3,579 sampled pixels differ), originals unchanged.
+- Scripted real-app demo (assistant): five generated clips/photo/music in a new project
+  through the real main window and AI Edit window → consent → proposal with two dropped
+  entries shown in the checks → three user changes → apply (confirmation summary) →
+  preview 2.0 s → final 1920×1080 MP4 of 12.1 s rendered in 13.3 s; frames checked
+  (title over the first clip, lower third over the photo with black bars).
+
+**Not verified against live services:** as in Phase 7, no real provider was called. The
+structured-output parameters follow the providers' documentation; for **Gemini the
+documentation is inconsistent** about `responseJsonSchema` vs `responseSchema` on
+`generateContent`, so the Gemini structured request is the least certain — the user's
+check with a real key is in `docs/MANUAL_TESTS.md` (Phase 8).
+
 ### Phase 7 — AI & external API integration
 | Feature | Module | Tested |
 |---|---|---|
@@ -105,7 +162,7 @@ Issues found and fixed during Phase 3:
 | Still images (≤ 512 px JPEG, one per clip) by FFmpeg, only when ticked; working files removed | `media/stills.py` | ✅ integration (real FFmpeg) |
 | UI: **AI** menu (AI Assistant… Ctrl+Shift+A, AI Providers…); providers dialog with Task Models tab and credential status; provider editor (password key field, keep/remove key, limits, Test Connection filling the model list); non-modal AI Assistant (task, provider/model, notes, include checkboxes, Review & Send…, progress + Cancel, answer, Copy, Add Selected as Text… through the normal text editor); **consent dialog** (destination local/external, model, included items, exact text, image thumbnails, size, usage, cost warning, Cancel default) | `ui/ai_controller.py`, `ui/dialogs/ai_providers_dialog.py`, `ui/dialogs/ai_assistant_dialog.py`, `ui/main_window.py` | ✅ UI + screenshots |
 
-### Test results (executed 2026-12-11)
+### Phase 7 test results (executed 2026-12-11)
 `.venv\Scripts\python -m pytest` → **517 passed, 1 skipped in ~90 s**
 (unit 372, UI 95, integration 51 incl. the skipped opt-in test).
 `python -m creative_studio --smoke-test` → exit code 0.
@@ -335,10 +392,23 @@ Nothing.
 Not scheduled (the user defines later phases): transition types beyond cut/crossfade,
 fades from/to black, overlay motion, overlays and music in the preview monitor, dragging
 layers; voice-over, ducking, loudness normalisation, waveforms; proxies, render queue;
-templates; automatic footage analysis, transcription and image generation. No publishing or uploading feature exists, by rule.
+templates; frame-accurate footage analysis, transcription, beat detection and image generation. No publishing or uploading feature exists, by rule.
 
 ## Known limitations
 
+- **AI edit proposals see one still per video/photo** (the middle frame of each video,
+  ≤ 512 px) — not the whole clip, not its sound. Choices about which part of a video to
+  use are based on that and on the lengths; check them in the preview. Up to the
+  provider's *Max still images* limit (default 6); further footage is described as
+  "not seen".
+- The AI cannot hear music, so music timing suggestions are not beat-aligned. Only one
+  music suggestion is used.
+- A proposal can use each clip's range, order, cut/crossfade and four text styles; it
+  cannot set overlay positions, fonts, colours, clip volumes or the audio mix (edit those
+  by hand after applying).
+- *Replace the timeline* replaces all text overlays (not only AI ones); logos, images and
+  shapes stay. Undo restores everything.
+- Gemini structured output is unverified against the live API (see test results).
 - **AI requests are not verified against the live providers** (no real API calls were
   made during development); see the manual checks. Provider APIs change: an adapter may
   need an update when a provider changes its format. Answers are not streamed (the
@@ -430,7 +500,9 @@ templates; automatic footage analysis, transcription and image generation. No pu
   New in Phase 7: `ui/dialogs/ai_providers_dialog.py` (~490 lines: the providers dialog
   and the provider editor) and `ui/dialogs/ai_assistant_dialog.py` (~420: the assistant
   and the consent dialog); each could be split into two modules.
+  New in Phase 8: `core/recipe.py` (~500 lines: schema, validation and timeline building)
+  and `ui/dialogs/ai_edit_window.py` (~425).
 
 ## Next recommended tasks
 
-None proposed: waiting for the user's Phase 8 brief and approval.
+None proposed: waiting for the user's Phase 9 brief and approval.

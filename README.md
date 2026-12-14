@@ -330,6 +330,47 @@ model, rate limit, quota or billing, server error, blocked by the provider's saf
 filter, no connection, timeout). Cancel stops waiting, but a request that already reached
 the provider may still be processed and charged.
 
+## AI-assisted editing (optional)
+
+**AI → AI Edit Assistant…** (Ctrl+Alt+A), or right-click footage in the Media Library →
+**AI Edit with Selected…**. The AI proposes an edit of *your own* footage; it never edits
+the project by itself and it cannot add or change pictures. Manual editing works exactly
+as before, with or without a provider.
+
+1. **Footage:** tick the videos, photos and music the AI may use (*Use Library Selection*
+   takes the Media Library selection). Missing files are not offered.
+2. **The video you want:** describe it, optionally set a target length, and choose whether
+   file names (never folders) and one small still image per video/photo are included.
+   Without stills the AI cannot know what the footage shows — its descriptions are then
+   marked "not seen".
+3. **Review & Send…** shows the exact request in the consent dialog (as for every AI
+   request). The provider is asked for a **structured editing recipe** (JSON with a fixed
+   schema, using the provider's structured-output feature).
+4. **The proposal** is validated by the app before you see it, then shown completely:
+   - *Overview*: summary, notes, every check the app made (dropped or corrected values,
+     footage the AI did not see) and the structured recipe itself;
+   - *Footage*: description and category per item (*Apply category* sets it in the
+     library);
+   - *Sequence*: order (Move Up/Down), part of each clip (From/To), length, role
+     (opening/middle/closing), transition and crossfade length, reason;
+   - *Text & Captions*: text (editable), start, duration, style;
+   - *Music*: start, position in the file, volume, fades.
+   Untick anything you reject and change any value.
+5. **Apply Accepted…** checks everything again and — with the setting *Ask for
+   confirmation before applying an AI edit proposal* (Tools → Settings, on by default) —
+   shows a summary first. *Replace the timeline* swaps clips, text overlays and music
+   (logos, images and shapes stay); *Add after the current clips* appends. It is **one
+   undo step** (Ctrl+Z). Then use Review & Export as usual: the change needs a new preview
+   and approval before the final export.
+6. **Request Revision…** sends the proposal with your accept/reject marks, your edits and
+   your feedback (after the consent dialog again). **Reject Proposal** discards it.
+
+Safety: the recipe can only name the footage you ticked, give numbers within the
+footage's real length and choose from fixed lists (transitions cut/crossfade, four text
+styles, three roles, nine categories). Text is drawn as an image like any text overlay.
+The AI's answer is never run as code and never reaches FFmpeg: the existing render engine
+renders the resulting timeline like a manual edit.
+
 ## Launch
 
 ```powershell

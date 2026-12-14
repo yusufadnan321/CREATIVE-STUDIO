@@ -46,6 +46,7 @@ class AppSettings:
     preview_volume: int = 80         # 0–100
     require_approval: bool = True    # final export only after a preview was approved
     last_preset_id: str | None = None  # export preset chosen last time (None = project format)
+    confirm_ai_apply: bool = True    # ask once more (with a summary) before an AI proposal changes the timeline
 
     def validate(self) -> list[str]:
         """Reset invalid fields to defaults; return the names of fields that were reset."""
@@ -81,6 +82,9 @@ class AppSettings:
         if not isinstance(self.require_approval, bool):
             self.require_approval = defaults.require_approval
             reset.append("require_approval")
+        if not isinstance(self.confirm_ai_apply, bool):
+            self.confirm_ai_apply = defaults.confirm_ai_apply
+            reset.append("confirm_ai_apply")
         if self.last_preset_id is not None and not isinstance(self.last_preset_id, str):
             self.last_preset_id = None
             reset.append("last_preset_id")

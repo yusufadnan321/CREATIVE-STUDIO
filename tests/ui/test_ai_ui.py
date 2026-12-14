@@ -67,7 +67,7 @@ def test_ai_menu_and_editor_work_without_any_provider(studio, qtbot):
     win, ctx, c, _ = studio
     menus = {a.text(): a.menu() for a in win.menuBar().actions()}
     names = [a.objectName() for a in menus["&AI"].actions()]
-    assert names == ["aiAssistantAction", "aiProvidersAction"]
+    assert [n for n in names if n] == ["aiAssistantAction", "aiEditAction", "aiProvidersAction"]
     assert win.findChild(type(win.undo_action), "aiAssistantAction").shortcut().toString() == "Ctrl+Shift+A"
     assert c.open_assistant()
     a = c.assistant

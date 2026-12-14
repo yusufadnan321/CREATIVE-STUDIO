@@ -77,3 +77,10 @@ def test_require_approval_checkbox(dialog):
     dlg.require_approval.setChecked(False)
     assert dlg.result_settings().require_approval is False
     assert dialog(AppSettings(require_approval=False)).require_approval.isChecked() is False
+
+
+def test_confirm_ai_apply_checkbox(dialog):
+    dlg = dialog(AppSettings())
+    assert dlg.confirm_ai_apply.isChecked()                 # on by default
+    dlg.confirm_ai_apply.setChecked(False)
+    assert dlg.result_settings().confirm_ai_apply is False

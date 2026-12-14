@@ -53,9 +53,13 @@ class GeminiAdapter:
         for image in request.images:
             parts.append({"inline_data": {"mime_type": image.media_type,
                                           "data": base64.b64encode(image.data).decode("ascii")}})
+        config: dict[str, Any] = {"maxOutputTokens": request.max_output_tokens}
+        if request.schema_json:
+            config["responseMimeType"] = "application/json"
+            config["responseJsonSchema"] = request.schema
         return {"systemInstruction": {"parts": [{"text": request.system}]},
                 "contents": [{"role": "user", "parts": parts}],
-                "generationConfig": {"maxOutputTokens": request.max_output_tokens}}
+                "generationConfig": config}
 
     def complete(self, request: AIRequest) -> AIResponse:
         model = urllib.parse.quote(_model_id(self.config.model), safe="-._")

@@ -183,3 +183,27 @@ def test_registry_lists_all_four_kinds_and_accepts_new_ones():
         assert registry.create_provider(ProviderConfig("x", ProviderKind.GEMINI), None) == "custom"
     finally:
         register_kind(original)
+
+
+SCHEMA = {"type": "object", "properties": {"a": {"type": "string"}}, "required": ["a"],
+          "additionalProperties": False}
+STRUCTURED = AIRequest("s", "t", (), 300, __import__("json").dumps(SCHEMA), "thing")
+
+
+def test_structured_output_parameters_per_provider(server):
+    server.route("POST", "/chat/completions", 200, OPENAI_CHAT)
+    adapter(server, ProviderKind.OPENAI).complete(STRUCTURED)
+    assert server.last()["body"]["response_format"] == {
+        "type": "json_schema", "json_schema": {"name": "thing", "strict": True, "schema": SCHEMA}}
+    server.route("POST", "/v1/chat/completions", 200, OPENAI_CHAT)
+    adapter(server, ProviderKind.OPENAI_COMPATIBLE, base=server.url + "/v1").complete(STRUCTURED)
+    assert server.last()["body"]["response_format"]["json_schema"]["schema"] == SCHEMA
+    server.route("POST", "/v1/messages", 200, ANTHROPIC_MESSAGE)
+    adapter(server, ProviderKind.ANTHROPIC).complete(STRUCTURED)
+    assert server.last()["body"]["output_config"] == {"format": {"type": "json_schema", "schema": SCHEMA}}
+    server.route("POST", "/models/m1:generateContent", 200, GEMINI_ANSWER)
+    adapter(server, ProviderKind.GEMINI).complete(STRUCTURED)
+    config = server.last()["body"]["generationConfig"]
+    assert config["responseMimeType"] == "application/json" and config["responseJsonSchema"] == SCHEMA
+    adapter(server, ProviderKind.GEMINI).complete(REQUEST)                       # plain requests unchanged
+    assert "responseMimeType" not in server.last()["body"]["generationConfig"]

@@ -120,6 +120,16 @@ class AIRequest:
     text: str
     images: tuple[AIImage, ...] = ()
     max_output_tokens: int = 4000
+    # Structured output: a JSON Schema (as JSON text) the answer must follow, and its name.
+    # Adapters pass it to the provider's native structured-output option; the answer is
+    # still validated locally (core.recipe), because no provider guarantee is trusted.
+    schema_json: str = ""
+    schema_name: str = ""
+
+    @property
+    def schema(self) -> dict | None:
+        import json
+        return json.loads(self.schema_json) if self.schema_json else None
 
 
 @dataclass(frozen=True)

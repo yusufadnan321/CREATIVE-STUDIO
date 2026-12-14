@@ -104,6 +104,12 @@ class SettingsDialog(QDialog):
         self.require_approval.setToolTip("When on, Render Final Video is only possible after you watched a "
                                          "preview of exactly the current project and approved it.")
 
+        self.confirm_ai_apply = QCheckBox("Ask for confirmation before applying an AI edit proposal", self)
+        self.confirm_ai_apply.setObjectName("confirmAiApply")
+        self.confirm_ai_apply.setChecked(settings.confirm_ai_apply)
+        self.confirm_ai_apply.setToolTip("AI proposals are never applied automatically. When on, a summary of the "
+                                         "changes is shown once more before your accepted suggestions are applied.")
+
         form = QFormLayout()
         form.addRow("FFmpeg executable:", self.ffmpeg_row)
         form.addRow("FFprobe executable:", self.ffprobe_row)
@@ -111,6 +117,7 @@ class SettingsDialog(QDialog):
         form.addRow("Cache folder:", self.cache_row)
         form.addRow("Log level:", self.log_level)
         form.addRow("Export:", self.require_approval)
+        form.addRow("AI:", self.confirm_ai_apply)
 
         note = QLabel("Leave a path empty to use the default. Original media is never "
                       "written to the cache folder.", self)
@@ -135,6 +142,7 @@ class SettingsDialog(QDialog):
         s.cache_dir = self.cache_row.value()
         s.log_level = self.log_level.currentText()
         s.require_approval = self.require_approval.isChecked()
+        s.confirm_ai_apply = self.confirm_ai_apply.isChecked()
         return s
 
     def accept(self) -> None:

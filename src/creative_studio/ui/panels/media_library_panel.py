@@ -77,6 +77,7 @@ class MediaLibraryPanel(QWidget):
     import_finished = Signal()
     current_media_changed = Signal(str)        # exactly one item selected (or activated)
     add_to_timeline_requested = Signal(list)   # media ids
+    ai_edit_requested = Signal(list)           # media ids for the AI Edit Assistant
 
     def __init__(self, context: AppContext, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -402,6 +403,7 @@ class MediaLibraryPanel(QWidget):
             return
         menu = QMenu(self)
         menu.addAction("Add to Timeline", lambda: self.add_to_timeline_requested.emit([i.id for i in items]))
+        menu.addAction("AI Edit with Selected…", lambda: self.ai_edit_requested.emit([i.id for i in items]))
         menu.addSeparator()
         category_menu = menu.addMenu("Set Category")
         category_menu.addAction("(None)", lambda: self.set_category(""))

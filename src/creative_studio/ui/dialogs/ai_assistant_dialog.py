@@ -34,7 +34,7 @@ from PySide6.QtWidgets import (
 
 from creative_studio.ai import registry
 from creative_studio.ai.consent import PreparedRequest
-from creative_studio.ai.tasks import INCLUDE_FRAMES, INCLUDE_LABELS, task, tasks
+from creative_studio.ai.tasks import INCLUDE_FRAMES, INCLUDE_LABELS, assistant_tasks, task
 from creative_studio.errors import CreativeStudioError
 from creative_studio.services.jobs import JobSnapshot, JobState
 from creative_studio.storage.disk_space import format_size
@@ -169,7 +169,7 @@ class AIAssistantWindow(QWidget):
 
         self.task = QComboBox(self)
         self.task.setObjectName("taskCombo")
-        for t in tasks():
+        for t in assistant_tasks():
             self.task.addItem(t.name, t.id)
         self.task_description = QLabel(self)
         self.task_description.setWordWrap(True)

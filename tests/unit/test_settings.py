@@ -60,3 +60,10 @@ def test_unknown_keys_ignored_and_invalid_values_reset(app_paths):
 def test_settings_file_contains_no_secret_fields():
     keys = set(AppSettings().to_dict())
     assert not any(word in k for k in keys for word in ("key", "token", "secret", "password"))
+
+
+def test_confirm_ai_apply_defaults_on_and_is_validated():
+    from creative_studio.storage.settings import AppSettings
+    assert AppSettings().confirm_ai_apply is True
+    assert AppSettings.from_dict({"confirm_ai_apply": "no"}).confirm_ai_apply is True
+    assert AppSettings.from_dict({"confirm_ai_apply": False}).confirm_ai_apply is False

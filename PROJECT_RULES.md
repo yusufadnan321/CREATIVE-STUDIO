@@ -90,6 +90,17 @@ These rules are permanent and apply to every phase.
     project without the user's own action.
 15. Tests never call a real AI provider (a local fake server is used) and never use the
     real credential store unless explicitly enabled.
+16. **AI output is data, never code.** AI answers are parsed as JSON against a fixed
+    schema and validated value by value (references to selected footage only, finite
+    numbers within the real media, fixed enums, plain text); anything else is dropped
+    with a visible warning. AI text is never executed, never placed in a filter string
+    or command line, and never used as a file path. Only the render engine creates FFmpeg
+    arguments, from the ordinary timeline model.
+17. **AI proposals are applied only by the user** (*Apply Accepted…*), after
+    re-validation and — when the setting is on, which is the default — a confirmation
+    with a summary; as one undoable step. There is no automatic application. The AI may
+    only arrange and trim the user's own footage and propose text; it must not invent
+    visual content, and descriptions of footage it was not shown are marked as such.
 
 ## 4. Development process rules
 

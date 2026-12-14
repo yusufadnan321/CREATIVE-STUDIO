@@ -172,6 +172,29 @@ class ReplaceItems(Command):
             timeline.replace_item(self.kind, item)
 
 
+
+class ReplaceTimeline(Command):
+    """Swap the clips, overlays, music and mix for another version (e.g. an applied AI
+    proposal) — one undo step that restores everything."""
+
+    def __init__(self, new: Timeline, text: str) -> None:
+        self.new, self.text = copy.deepcopy(new), text
+        self.old: Timeline | None = None
+
+    @staticmethod
+    def _swap(timeline: Timeline, source: Timeline) -> None:
+        source = copy.deepcopy(source)
+        timeline.clips, timeline.overlays = source.clips, source.overlays
+        timeline.music, timeline.mix = source.music, source.mix
+
+    def redo(self, timeline: Timeline) -> None:
+        self.old = copy.deepcopy(timeline)
+        self._swap(timeline, self.new)
+
+    def undo(self, timeline: Timeline) -> None:
+        assert self.old is not None
+        self._swap(timeline, self.old)
+
 class UndoStack:
     """Linear history. Pushing after an undo discards the redo branch."""
 

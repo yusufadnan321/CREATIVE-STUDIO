@@ -191,6 +191,7 @@ before the next phase begins.
 | 5 | Text, graphics, branding & audio | **(complete)** Text overlays rendered by Qt to transparent PNGs (HarfBuzz shaping: Bangla conjuncts, mixed Bangla/English, automatic Bangla font fallback), font/size/colour/alignment/outline/shadow/background panel/wrap, 9-point + exact positioning, start/duration/fades/opacity; built-in Title/Subtitle/Caption/Lower-third styles and user-saved reusable styles; logos and transparent PNG images; shapes (bar, rectangle, ellipse); background music (trim, start, volume, fades) mixed with the original sound; per-clip volume/mute; audio mix (video sound vs. music); brand profiles (name, logo copy, 5 colours, heading/body font) shared by all projects, chosen per project or none, "Apply Brand to Text"; Properties panel; overlay and music lanes; FFmpeg compositing (`overlay`, alpha fades) and mixing (`amix`, `adelay`, `afade`, limiter); project schema v4 |
 | 6 | Approval & export workflow | **(complete)** Review & Export window: export presets (9:16, 16:9, 1:1, 4:5 with configurable resolution, frame rate, fit, quality; built-in + user presets), low-resolution watermarked preview played inside the app, approve / request changes (checklist kept with the project) / back to editing, approval required before the final render (setting, on by default) and bound to a content fingerprint of exactly what was previewed, distinct final export with progress and cancel, never overwrite without asking, export history per project, free-space checks before and during rendering with clear disk-full handling, no publishing or uploading; project schema v5 |
 | 7 | AI & external API integration | **(complete)** Optional, provider-neutral AI layer: `AIProvider` interface, adapters for OpenAI, Anthropic, Google Gemini and OpenAI-compatible endpoints (plain HTTPS with the standard library, no SDKs), adapter and task registries for future providers; AI Providers dialog (add/edit/remove, enable/disable, default, test connection, model per task, limits); API keys only in Windows Credential Manager via `keyring` (no plaintext fallback); seven suggestion tasks; two-step consent (build locally → show exactly what is sent, to whom → send that request once); daily request/token limits; clear provider errors; the editor works with AI disabled |
+| 8 | AI-assisted editing workflow | **(complete)** AI Edit Assistant: select footage, AI describes/categorises it and proposes sequence, clip durations, opening/closing, text overlays and captions, music timing and transitions as a **structured editing recipe** (JSON schema, provider structured outputs), validated against the selected footage; complete proposal shown with per-item accept/reject/edit, re-validated and applied as one undo step after the configured confirmation; revisions with feedback; the render engine turns the applied timeline into FFmpeg arguments as for any manual edit; tested on a real project up to an exported MP4 |
 
 Later phases are written by the user, one at a time; no later phase is planned here.
 Ideas noted during earlier phases (not scheduled, not a commitment): more transition
@@ -208,7 +209,7 @@ defined it — combined text/graphics, brand profiles and background music/mixin
 former "Audio" phase keeps only the advanced audio work, the former "Templates & brand
 profiles" phase keeps templates, and the remaining transitions and overlay animation
 moved to Phase 6; Phase 6 — as the user defined it — became the approval and export
-workflow, and from then on the user writes every phase brief; Phase 7 is the user's AI and external API integration brief).
+workflow, and from then on the user writes every phase brief; Phase 7 is the user's AI and external API integration brief, Phase 8 the AI-assisted editing workflow).
 
 ## 7. Phase 6 — Approval & export workflow (as implemented)
 
@@ -320,3 +321,59 @@ Design:
 Not included: automatic analysis of footage, audio transcription, image generation,
 streaming answers, applying AI suggestions to the timeline automatically, cost
 estimation in money (prices are unknown to the app and change).
+
+## 9. Phase 8 — AI-assisted editing workflow (as implemented)
+
+The user's brief: connect the AI provider system to editing without replacing the render
+engine — select footage; AI describes and categorises it, proposes a sequence, clip
+durations, opening and closing scenes, text overlays and captions, music timing and
+transitions, as an editing recipe in a structured format; validate before applying; show
+the complete proposal; accept, reject or modify each important suggestion; never apply
+automatically without the configured approval; revisions; manual editing without AI;
+structured outputs and validation of all AI data; never trust AI output as code or as an
+FFmpeg command; the engine translates validated instructions into safe FFmpeg
+operations; do not fabricate or misrepresent footage; test with a real project and an
+actual exported video.
+
+Design:
+
+- **Recipe** (`core/recipe.py`, no Qt): `RECIPE_SCHEMA` (strict JSON Schema: every
+  object closed with `additionalProperties: false`, all fields required, enums for roles,
+  transitions, text styles and categories, at most one music item as an array);
+  dataclasses `EditRecipe`, `FootageNote`, `SequenceItem`, `TextSuggestion`,
+  `MusicSuggestion` (each with the user's `accepted` mark); `FootageRef` (F1, F2… for
+  the selected media, with `seen` = a still was sent).
+- **Validation** (`parse_recipe`, `validate_recipe`, `revalidate`): JSON extracted
+  (fences tolerated, 200 000-character cap, NaN/Infinity refused); references must be
+  selected footage of the right type (video/photo in the sequence, audio for music);
+  numbers must be finite; source ranges clamped to the real length; photos 0.5–30 s;
+  crossfades 0.2–2 s; texts inside the planned video, max 200 characters, control and
+  direction-override characters removed; unknown fields ignored; enums enforced;
+  "seen" decided by the app, not the AI; accept marks from the AI ignored; no usable
+  clip = error. Every fix or drop becomes a visible warning.
+- **Recipe → timeline** (`build_timeline`, pure): accepted clips become `Clip`s, texts
+  become ordinary text overlays (built-in or brand styles), music a `MusicClip`;
+  *replace* (clips, text overlays and music replaced; logos/shapes kept) or *append*.
+  `TimelineService.replace_timeline` applies it through the new `ReplaceTimeline` undo
+  command (one step) after checking all media are in the project.
+- **Structured outputs:** `AIRequest.schema_json/schema_name`; OpenAI and compatible
+  endpoints `response_format: json_schema (strict)`, Anthropic
+  `output_config.format: json_schema`, Gemini `generationConfig.responseMimeType` +
+  `responseJsonSchema`. The schema is also written in the prompt, and the answer is
+  validated locally whatever the provider promises.
+- **Prompt** (`ai/edit_prompt.py`): rules (JSON only, no code/commands/paths, only listed
+  footage, cannot create or alter pictures, describe only what the images show), goal,
+  target length, output format, footage list, schema; revisions add the previous recipe
+  with the user's decisions and feedback.
+- **Service** (`services/ai_edit_service.py`): `EditSession`, `prepare` (through the new
+  `AIService.prepare_structured`: same key check, limits, stills — one per video at its
+  middle, one per photo — consent object), `send`, `parse` (truncated answers flagged),
+  `preview`, `apply` (re-validates; accepted categories go to the library).
+- **UI:** `ui/dialogs/ai_edit_window.py` (non-modal), `ui/widgets/ai_proposal_view.py`
+  (Overview with checks and recipe JSON; Footage, Sequence, Text & Captions, Music tables
+  with Use checkboxes and editors); AI menu *AI Edit Assistant…* (Ctrl+Alt+A); Media
+  Library *AI Edit with Selected…*; setting `confirm_ai_apply` (default on).
+
+Not included: frame-accurate content analysis (one still per item), speech/sound
+analysis, beat detection for music timing, AI-generated images or video, automatic
+application of proposals (there is no such option).
